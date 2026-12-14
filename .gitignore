@@ -43,6 +43,9 @@ package-lock.json
 !plugins/rig/skills/browser/scripts/package-lock.json
 !plugins/rig/skills/mcp/scripts/package-lock.json
 !plugins/rig/skills/markdown-viewer/package-lock.json
+!antigravity/rig/skills/browser/scripts/package-lock.json
+!antigravity/rig/skills/mcp/scripts/package-lock.json
+!antigravity/rig/skills/markdown-viewer/package-lock.json
 yarn.lock
 pnpm-lock.yaml
 
