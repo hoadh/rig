@@ -31,8 +31,8 @@ Summarize in one short block per group that has something to do:
 | Group | Command | What it does |
 |---|---|---|
 | Runtime + statusline | `rig-init --runtime` | Copies the statusline and remote worker to `~/.claude/rig/runtime` and points `statusLine` at it. A statusline you set yourself stays. |
-| Permissions | `rig-init --permissions` | Adds ask rules for secrets (`.env`, keys) and deny rules for dependency/build dirs to `~/.claude/settings.json`. Nothing is removed. |
-| Dependencies (optional) | `rig-init --deps` | Runs the skills installer: ffmpeg/imagemagick, global npm tools, skill npm deps, Python packages. Asks per step, no sudo. Only needed for media, browser, mcp, markdown-viewer skills; Python skills work without it (`rig-python` builds its own venv). |
+| Permissions | `rig-init --permissions` | Adds ask rules for reading and editing secrets (`.env`, keys) and for reading `node_modules`/`coverage`, and deny rules for other build dirs and for editing dependency output, to `~/.claude/settings.json`. Removes nothing unless the user also says yes to dropping the two 2.1.0 `Read` deny rules this version replaces (separate question, default no). |
+| Dependencies (optional) | `rig-init --deps` | Installs ffmpeg/imagemagick and pnpm/repomix (skills installer, no sudo), the npm deps of browser, mcp and markdown-viewer from their lockfiles into `~/.claude/rig/deps` (linked at session start, kept across plugin updates), and the Python venv `~/.claude/rig/venv`. Asks once; on Windows without Python it also asks whether to install Python 3.12 with winget. Exit 3 = partly done (Python or skill deps missing). |
 
 Mention, from the plan: a `claudeCode.status` of `old` (needs Claude Code 2.1.292+), and any `pendingMigrations` entry. Rig 2.1 cannot finish those: the user either finishes the migration with Rig 2.0.10 or undoes it with `node <dir>/restore.cjs` (see `docs/how-to/migrate-from-rig-1x.md` in the Rig repo). Rig 1.x files are not supported since 2.1.0; `rig-init` has no migration verbs any more.
 
@@ -42,11 +42,11 @@ If permissions and runtime are already set and nothing is pending, say Rig is se
 
 Use AskUserQuestion (multi-select) over the groups that apply. Include "Show me the plan details only" so declining is easy.
 
-## Step 4: Print the commands
+## Step 4: Print the command
 
-For the chosen groups, print the exact commands in one code block, with:
+For the chosen groups, print ONE command with every chosen verb (they run in the order runtime, permissions, deps), e.g. `node "${CLAUDE_PLUGIN_ROOT}/bin/rig-init" --runtime --permissions --deps` with the absolute path, and say:
 
-- Run them in a terminal OUTSIDE Claude Code. Each shows what changes and asks `[y/N]`.
+- Run it in a terminal OUTSIDE Claude Code. Each step shows what changes and asks `[y/N]`.
 - After `--runtime`, start a new Claude Code session so the statusline uses the runtime copy.
 
 Then stop. Do not run any `rig-init` verb except `--plan`.

@@ -26,19 +26,37 @@
       "Read(**/*credentials*.json)",
       "Read(**/secret.y*ml)",
       "Read(**/secrets.y*ml)",
+      "Read(**/node_modules/**)",
+      "Read(**/coverage/**)",
       "Edit(**/.env)",
       "Edit(**/.env.local)",
+      "Edit(**/.env.*.local)",
+      "Edit(**/.env.development)",
+      "Edit(**/.env.production)",
+      "Edit(**/.env.staging)",
+      "Edit(**/.env.test)",
+      "Edit(**/.env.dev)",
+      "Edit(**/.env.prod)",
+      "Edit(**/.env.stage)",
+      "Edit(**/.env.qa)",
       "Edit(**/*.pem)",
-      "Edit(**/*.key)"
+      "Edit(**/*.key)",
+      "Edit(**/*.p12)",
+      "Edit(**/*.pfx)",
+      "Edit(**/id_rsa*)",
+      "Edit(**/id_ed25519*)",
+      "Edit(**/*credentials*.json)",
+      "Edit(**/secret.y*ml)",
+      "Edit(**/secrets.y*ml)"
     ],
     "deny": [
-      "Read(**/node_modules/**)",
       "Read(**/.venv/**)",
       "Read(**/venv/**)",
       "Read(**/__pycache__/**)",
       "Read(**/.next/**)",
       "Read(**/.nuxt/**)",
-      "Read(**/coverage/**)"
+      "Edit(**/node_modules/**)",
+      "Edit(**/coverage/**)"
     ]
   }
 }

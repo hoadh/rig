@@ -1,5 +1,5 @@
 {
-  "_comment": "Reviewed permission rules that `rig-init --permissions` merges into ~/.claude/settings.json. A plugin cannot ship permissions, so this is the only way they reach a plugin install. ask = confirm each read/edit of secrets; deny = keep the model out of dependency and build output. Rules already present are never duplicated and nothing is removed.",
+  "_comment": "Reviewed permission rules that `rig-init --permissions` merges into ~/.claude/settings.json. A plugin cannot ship permissions, so this is the only way they reach a plugin install. ask = confirm each read/edit of secret files, and each read of dependency and coverage output (useful when debugging a library); deny = keep the model out of other build output and never let it edit dependency or coverage output. Patterns are matched under the working directory, and Bash can still reach these paths: defense in depth, not a sandbox. Rules already present are never duplicated. retire = rules an older template added that this one replaces; rig-init removes them only after a separate question (default no), since a user may have written the same rule.",
   "permissions": {
     "ask": [
       "Read(**/.env)",
@@ -22,18 +22,42 @@
       "Read(**/*credentials*.json)",
       "Read(**/secret.y*ml)",
       "Read(**/secrets.y*ml)",
+      "Read(**/node_modules/**)",
+      "Read(**/coverage/**)",
       "Edit(**/.env)",
       "Edit(**/.env.local)",
+      "Edit(**/.env.*.local)",
+      "Edit(**/.env.development)",
+      "Edit(**/.env.production)",
+      "Edit(**/.env.staging)",
+      "Edit(**/.env.test)",
+      "Edit(**/.env.dev)",
+      "Edit(**/.env.prod)",
+      "Edit(**/.env.stage)",
+      "Edit(**/.env.qa)",
       "Edit(**/*.pem)",
-      "Edit(**/*.key)"
+      "Edit(**/*.key)",
+      "Edit(**/*.p12)",
+      "Edit(**/*.pfx)",
+      "Edit(**/id_rsa*)",
+      "Edit(**/id_ed25519*)",
+      "Edit(**/*credentials*.json)",
+      "Edit(**/secret.y*ml)",
+      "Edit(**/secrets.y*ml)"
     ],
     "deny": [
-      "Read(**/node_modules/**)",
       "Read(**/.venv/**)",
       "Read(**/venv/**)",
       "Read(**/__pycache__/**)",
       "Read(**/.next/**)",
       "Read(**/.nuxt/**)",
+      "Edit(**/node_modules/**)",
+      "Edit(**/coverage/**)"
+    ]
+  },
+  "retire": {
+    "deny": [
+      "Read(**/node_modules/**)",
       "Read(**/coverage/**)"
     ]
   }

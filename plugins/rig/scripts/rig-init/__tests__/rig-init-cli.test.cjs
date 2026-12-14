@@ -19,12 +19,13 @@ const machine = (opts) => { const m = makeMachine(opts); machines.push(m); retur
 after(() => machines.forEach((m) => m.cleanup()));
 
 /** Drives main() with captured output; defaults to a real terminal outside Claude Code that answers `answer`. */
-async function run(m, argv, { env = {}, tty = true, answer = true, runInstaller } = {}) {
+async function run(m, argv, { env = {}, tty = true, answer = true, runInstaller, depsSetup } = {}) {
   const out = [];
   const err = [];
   const asked = [];
   const code = await main({
     argv, env, home: m.home, ancestors: [], stdinIsTTY: tty, stdoutIsTTY: tty, pluginRoot: PLUGIN_ROOT, runInstaller,
+    depsSetup: depsSetup || (async () => assert.fail('--deps must not run the real setup in tests')),
     stdout: (s) => out.push(s), stderr: (s) => err.push(s),
     ask: async (q) => { asked.push(q); return answer; },
     checkVersion: () => ({ status: 'ok', version: '2.1.318', min: '2.1.292' }),
@@ -36,10 +37,11 @@ describe('argument parsing', () => {
   it('has no --yes or any other skip-consent option', () => {
     for (const bad of [['--yes'], ['-y'], ['--runtime', '--yes'], ['--permissions', '--force'], ['--i-reviewed', 'x']]) assert.throws(() => parseArgs(bad), /unknown option/, bad.join(' '));
   });
-  it('accepts the kept verbs and rejects mixed or misplaced flags', () => {
+  it('accepts the kept verbs, orders combined apply verbs, and rejects mixed or misplaced flags', () => {
     for (const verb of ['--plan', '--permissions', '--runtime', '--deps']) assert.strictEqual(parseArgs([verb]).verb, verb);
     assert.strictEqual(parseArgs(['--plan', '--json']).json, true);
-    assert.throws(() => parseArgs(['--permissions', '--runtime']), /one verb/);
+    assert.deepStrictEqual(parseArgs(['--deps', '--permissions', '--runtime', '--deps']).verbs, ['--runtime', '--permissions', '--deps']);
+    assert.throws(() => parseArgs(['--plan', '--runtime']), /--plan goes alone/);
     assert.throws(() => parseArgs(['--json', '--runtime']), /goes with --plan/);
   });
 });
@@ -170,7 +172,8 @@ describe('--permissions and --runtime', () => {
     assert.deepStrictEqual(after.permissions.allow, ['Bash(ls)']);
     assert.strictEqual(after.permissions.ask[0], 'Read(**/.env)');
     assert.strictEqual(new Set(after.permissions.ask).size, after.permissions.ask.length, 'no duplicates');
-    assert.ok(after.permissions.deny.includes('Read(**/node_modules/**)'));
+    assert.ok(after.permissions.ask.includes('Read(**/node_modules/**)'));
+    assert.ok(after.permissions.deny.includes('Edit(**/node_modules/**)'));
     assert.deepStrictEqual(after.hooks, before.hooks);
     assert.match(r.out, /Backup: .*user-settings/);
     const backup = /Backup: (.+)$/m.exec(r.out)[1];
@@ -178,6 +181,47 @@ describe('--permissions and --runtime', () => {
     const again = await run(m, ['--permissions']);
     assert.match(again.out, /already include every rule/);
     assert.strictEqual(missingRules(after).ask.length + missingRules(after).deny.length, 0);
+  });
+
+  it('offers to remove the 2.1.0 deny rules in a second question (default no); yes removes exactly those, edits stay denied', async () => {
+    const m = machine();
+    const file = path.join(m.home, '.claude', 'settings.json');
+    const s = JSON.parse(fs.readFileSync(file, 'utf8'));
+    s.permissions.deny = ['Read(**/node_modules/**)', 'Read(**/mine/**)', 'Read(**/coverage/**)'];
+    fs.writeFileSync(file, JSON.stringify(s));
+    const plan = planPermissions({ home: m.home });
+    assert.strictEqual(typeof plan.needed, 'number');
+    assert.deepStrictEqual(plan.retire.deny, ['Read(**/node_modules/**)', 'Read(**/coverage/**)']);
+    const plain = await run(m, ['--plan']);
+    assert.match(plain.out, /2 older rule\(s\) it offers to remove/);
+    // add yes, remove no: the old deny rules stay (deny wins, so reads stay blocked; the user chose that)
+    const answers = [true, false];
+    const keep = await main({ argv: ['--permissions'], env: {}, home: m.home, ancestors: [], stdinIsTTY: true, stdoutIsTTY: true, pluginRoot: PLUGIN_ROOT,
+      stdout: () => {}, stderr: () => {}, ask: async () => answers.shift(), checkVersion: () => ({ status: 'ok' }) });
+    assert.strictEqual(keep, 0);
+    let after = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.ok(after.permissions.deny.includes('Read(**/node_modules/**)'));
+    assert.ok(after.permissions.deny.includes('Edit(**/node_modules/**)'));
+    // second run: nothing to add, only the removal question; yes removes exactly the retired rules
+    const r = await run(m, ['--permissions']);
+    assert.deepStrictEqual(r.asked, ['Remove these rules?']);
+    after = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.ok(!after.permissions.deny.includes('Read(**/node_modules/**)') && !after.permissions.deny.includes('Read(**/coverage/**)'));
+    assert.ok(after.permissions.deny.includes('Read(**/mine/**)'), 'a rule of the user stays');
+    assert.ok(after.permissions.deny.includes('Edit(**/node_modules/**)') && after.permissions.deny.includes('Edit(**/coverage/**)'), 'edits stay denied');
+    assert.ok(after.permissions.ask.includes('Read(**/node_modules/**)'));
+    assert.match((await run(m, ['--permissions'])).out, /already include every rule/);
+  });
+
+  it('does not offer to remove the old deny rules when the user declined the ask rules that replace them', async () => {
+    const m = machine();
+    const file = path.join(m.home, '.claude', 'settings.json');
+    const s = JSON.parse(fs.readFileSync(file, 'utf8'));
+    s.permissions.deny = ['Read(**/node_modules/**)', 'Read(**/coverage/**)'];
+    fs.writeFileSync(file, JSON.stringify(s));
+    const r = await run(m, ['--permissions'], { answer: false });
+    assert.deepStrictEqual(r.asked, ['Add these rules?']);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).permissions.deny, ['Read(**/node_modules/**)', 'Read(**/coverage/**)']);
   });
 
   it('creates settings.json when there is none, and refuses to overwrite one it cannot parse', async () => {
@@ -236,31 +280,41 @@ describe('1.x statusLine recognizer', () => {
 });
 
 describe('--deps and the version check', () => {
-  it('asks first, runs the installer once, and reports a failing installer', async () => {
+  it('runs the deps setup after the gate, with the plugin root, home and the prompt, and passes its exit code on', async () => {
     const m = machine({ settings: false });
     const calls = [];
-    const ok = await run(m, ['--deps'], { runInstaller: (o) => { calls.push(o.pluginRoot); return 0; } });
-    assert.strictEqual(ok.code, 0);
-    assert.strictEqual(calls.length, 1);
-    assert.match(ok.out, /run `rig-init --deps` again after every plugin update/);
-    const declined = await run(m, ['--deps'], { answer: false, runInstaller: () => assert.fail('must not run') });
-    assert.strictEqual(declined.code, 0);
-    const bad = await run(m, ['--deps'], { runInstaller: () => 7 });
-    assert.strictEqual(bad.code, 1);
-    assert.match(bad.err, /status 7/);
+    const setup = (code) => async (o) => { calls.push(o); assert.strictEqual(typeof o.ask, 'function'); return code; };
+    assert.strictEqual((await run(m, ['--deps'], { depsSetup: setup(0) })).code, 0);
+    assert.strictEqual(calls[0].pluginRoot, PLUGIN_ROOT);
+    assert.strictEqual(calls[0].home, m.home);
+    assert.strictEqual((await run(m, ['--deps'], { depsSetup: setup(3) })).code, 3);
+    assert.strictEqual((await run(m, ['--deps'], { depsSetup: setup(1) })).code, 1);
+    assert.strictEqual((await run(m, ['--deps'], { env: { CLAUDECODE: '1' }, depsSetup: setup(0) })).code, 2);
+    assert.strictEqual(calls.length, 3, 'refused run never reaches the setup');
   });
 
-  it('builds the installer command per platform without -y or --with-sudo, and fails clearly when it is missing', () => {
+  it('runs combined verbs in order, each asking on its own; a partial --deps (3) is reported, an error stops the run', async () => {
+    const m = machine({ settings: false });
+    const r = await run(m, ['--deps', '--runtime', '--permissions'], { depsSetup: async () => 3 });
+    assert.strictEqual(r.code, 3);
+    assert.deepStrictEqual(r.asked, ['Write the runtime copy?', 'Add these rules?']);
+    assert.ok(r.out.indexOf('=== rig-init --runtime ===') < r.out.indexOf('=== rig-init --permissions ==='));
+    assert.ok(r.out.indexOf('=== rig-init --permissions ===') < r.out.indexOf('=== rig-init --deps ==='));
+  });
+
+  it('builds the installer command per platform with -Y / --yes (rig-init already asked), never --with-sudo, and drops NON_INTERACTIVE', () => {
     const win = installerCommand('win32', 'C:\\p\\skills');
     assert.strictEqual(win.cmd, 'powershell');
-    assert.ok(win.args.some((a) => a.endsWith('install.ps1')) && !win.args.includes('-Y'));
+    assert.ok(win.args.some((a) => a.endsWith('install.ps1')) && win.args.includes('-Y'));
     const nix = installerCommand('linux', '/p/skills');
-    assert.deepStrictEqual(nix, { cmd: 'bash', args: [path.join('/p/skills', 'install.sh')] });
+    assert.deepStrictEqual(nix, { cmd: 'bash', args: [path.join('/p/skills', 'install.sh'), '--yes'] });
     assert.throws(() => runSkillsInstaller({ pluginRoot: tmpDir(), run: () => assert.fail('not started') }), /installer not found/);
     const calls = [];
-    assert.strictEqual(runSkillsInstaller({ pluginRoot: PLUGIN_ROOT, platform: 'linux', run: (cmd, args) => { calls.push([cmd, args]); return { status: 0 }; } }), 0);
+    assert.strictEqual(runSkillsInstaller({ pluginRoot: PLUGIN_ROOT, platform: 'linux', env: { NON_INTERACTIVE: '1', KEEP: 'x' }, run: (cmd, args, opts) => { calls.push([cmd, args, opts]); return { status: 0 }; } }), 0);
     assert.strictEqual(calls[0][0], 'bash');
-    assert.ok(!calls[0][1].includes('-y') && !calls[0][1].includes('--with-sudo'));
+    assert.ok(!calls[0][1].includes('--with-sudo'));
+    assert.strictEqual(calls[0][2].env.NON_INTERACTIVE, undefined);
+    assert.strictEqual(calls[0][2].env.KEEP, 'x');
   });
 
   it('warns below 2.1.292 and notes an unreadable version', () => {

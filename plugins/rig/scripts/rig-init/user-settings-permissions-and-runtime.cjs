@@ -3,7 +3,9 @@
  * `rig-init --permissions` and `rig-init --runtime`: the two things a plugin cannot ship, written into the user's
  * `~/.claude/settings.json`.
  *   permissions: merges permissions-template.json (ask/deny rules for secrets and build dirs); rules already present
- *     are not repeated, nothing is removed, other permission keys (allow, defaultMode) are never touched.
+ *     are not repeated, other permission keys (allow, defaultMode) are never touched. The only removal: the exact
+ *     rules listed under `retire` (added by an older template, replaced in this one), and only when the caller asks
+ *     for it after a separate question, since Rig keeps no record of who wrote a rule.
  *   runtime: copies the runtime files (statusline, remote worker) to ~/.claude/rig/runtime (same staged swap and no
  *     downgrade as the plugin's session-init) and points `statusLine` at that copy, unless the user already uses a
  *     statusLine that is not Rig's.
@@ -30,6 +32,19 @@ function loadTemplate() {
   return permissions;
 }
 
+/** Rules an older template added that this one replaces ({deny: [...]}), removed only on request. */
+function loadRetired() {
+  const { retire = {} } = JSON.parse(fs.readFileSync(TEMPLATE_FILE, 'utf8'));
+  return Object.fromEntries(LISTS.map((list) => [list, Array.isArray(retire[list]) ? retire[list] : []]));
+}
+
+/** Retired rules that `settings` still has, per list. */
+function retiredRules(settings) {
+  const retired = loadRetired();
+  const current = (settings && settings.permissions) || {};
+  return Object.fromEntries(LISTS.map((list) => [list, Array.isArray(current[list]) ? retired[list].filter((r) => current[list].includes(r)) : []]));
+}
+
 /** Rules of the template that `settings` does not have yet, per list. */
 function missingRules(settings) {
   const template = loadTemplate();
@@ -46,7 +61,8 @@ function missingRules(settings) {
 function planPermissions({ home }) {
   const read = readJsonFile(userSettingsFile(home));
   const missing = missingRules(read.value);
-  return { file: userSettingsFile(home), missing, needed: missing.ask.length + missing.deny.length };
+  const retire = retiredRules(read.value);
+  return { file: userSettingsFile(home), missing, retire, needed: missing.ask.length + missing.deny.length, retireCount: retire.ask.length + retire.deny.length };
 }
 
 /** Copy the current user settings into rig-backups/user-settings/<ts>/; null when there is no file yet. */
@@ -59,21 +75,28 @@ function backupUserSettings({ home, now }) {
   return dir;
 }
 
-function applyPermissions({ home, now = new Date() }) {
+/**
+ * Add the missing template rules (unless `addMissing: false`); with `retire: true` also remove the retired rules (the user said yes to that
+ * separately). Every other rule keeps its place.
+ */
+function applyPermissions({ home, now = new Date(), retire = false, addMissing = true }) {
   const file = userSettingsFile(home);
   const read = readJsonFile(file);
-  const missing = missingRules(read.value);
+  const missing = addMissing ? missingRules(read.value) : { ask: [], deny: [] };
+  const retired = retire ? retiredRules(read.value) : { ask: [], deny: [] };
   const added = missing.ask.length + missing.deny.length;
-  if (added === 0) return { added: 0, backup: null, file };
+  const removed = retired.ask.length + retired.deny.length;
+  if (added === 0 && removed === 0) return { added: 0, removed: 0, backup: null, file };
   const backup = backupUserSettings({ home, now });
   const settings = read.value || {};
   settings.permissions = settings.permissions && typeof settings.permissions === 'object' ? settings.permissions : {};
   for (const list of LISTS) {
-    if (!missing[list].length) continue;
-    settings.permissions[list] = [...(Array.isArray(settings.permissions[list]) ? settings.permissions[list] : []), ...missing[list]];
+    if (!missing[list].length && !retired[list].length) continue;
+    const kept = (Array.isArray(settings.permissions[list]) ? settings.permissions[list] : []).filter((r) => !retired[list].includes(r));
+    settings.permissions[list] = [...kept, ...missing[list]];
   }
   writeJsonAtomic(file, settings);
-  return { added, backup, file };
+  return { added, removed, backup, file };
 }
 
 /** 'none' | 'rig' (runtime copy or a 1.x Rig command: ours to point at the runtime) | 'other' (the user's own). */
@@ -116,4 +139,4 @@ function applyRuntime({ home, pluginRoot, now = new Date(), copy = copyRuntime }
   return { runtime, statusLine, backup, file };
 }
 
-module.exports = { planPermissions, applyPermissions, planRuntime, applyRuntime, missingRules, statusLineOwner, RUNTIME_STATUSLINE_COMMAND };
+module.exports = { planPermissions, applyPermissions, planRuntime, applyRuntime, missingRules, retiredRules, statusLineOwner, RUNTIME_STATUSLINE_COMMAND };
