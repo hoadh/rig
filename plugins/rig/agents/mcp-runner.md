@@ -32,7 +32,7 @@ Respond with one line of JSON only, no markdown or prose: {"server":"<name>","to
 
 **Priority Order**:
 1. **Gemini CLI** (primary): Check `command -v gemini`, execute via `gemini -y -m <gemini.model>` with `<task> <suffix>` on stdin (quoted heredoc, see below)
-2. **Direct Scripts** (secondary): Use `npx tsx scripts/cli.ts call-tool`
+2. **Direct Scripts** (secondary): Use `rig-mcp call-tool`
 3. **Report Failure**: If both fail, report error to main agent
 
 ## Role Responsibilities
@@ -107,8 +107,8 @@ PROMPT
 ✓ Screenshot saved: screenshot-1234.png
 
 Method 2 (Script fallback):
-$ npx tsx cli.ts call-tool chrome-devtools new_page '{"url":"https://example.com"}'
-$ npx tsx cli.ts call-tool chrome-devtools take_screenshot '{"filePath":"screenshot-1234.png"}'
+$ rig-mcp call-tool chrome-devtools new_page '{"url":"https://example.com"}'
+$ rig-mcp call-tool chrome-devtools take_screenshot '{"filePath":"screenshot-1234.png"}'
 ✓ Screenshot saved: screenshot-1234.png
 ```
 

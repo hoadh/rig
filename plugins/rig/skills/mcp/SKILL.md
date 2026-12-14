@@ -54,9 +54,9 @@ Do not rely on `GEMINI.md` for this: a project may use it for other instructions
 ### 2. Capability Discovery
 
 ```bash
-npx tsx scripts/cli.ts list-tools  # Saves to assets/tools.json
-npx tsx scripts/cli.ts list-prompts
-npx tsx scripts/cli.ts list-resources
+rig-mcp list-tools  # Saves to assets/tools.json
+rig-mcp list-prompts
+rig-mcp list-resources
 ```
 
 Aggregates capabilities from multiple servers with server identification.
@@ -75,7 +75,7 @@ echo "Take a screenshot of https://example.com" | gemini -y -m <gemini.model>
 
 **Secondary: Direct Scripts**
 ```bash
-npx tsx scripts/cli.ts call-tool memory create_entities '{"entities":[...]}'
+rig-mcp call-tool memory create_entities '{"entities":[...]}'
 ```
 
 **Fallback: mcp-runner Subagent**
@@ -163,9 +163,8 @@ Returns structured JSON: `{"server":"puppeteer","tool":"screenshot","success":tr
 
 **Method 2: Scripts**
 ```bash
-cd "$(rig-skill-dir mcp)/scripts" && npm install
-npx tsx cli.ts list-tools  # Saves to assets/tools.json
-npx tsx cli.ts call-tool memory create_entities '{"entities":[...]}'
+rig-mcp list-tools  # Saves to assets/tools.json
+rig-mcp call-tool memory create_entities '{"entities":[...]}'
 ```
 
 **Method 3: mcp-runner Subagent**
@@ -193,7 +192,7 @@ See [references/mcp-protocol.md](references/mcp-protocol.md) for:
 
 2. **Direct CLI Scripts** (Secondary): Manual tool specification
    - Use when: Need specific tool/server control
-   - Execute: `npx tsx scripts/cli.ts call-tool <server> <tool> <args>`
+   - Execute: `rig-mcp call-tool <server> <tool> <args>`
 
 3. **mcp-runner Subagent** (Fallback): Context-efficient delegation
    - Use when: Gemini unavailable or failed

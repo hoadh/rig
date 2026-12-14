@@ -1,4 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 // MCP management CLI (list-tools, call-tool, ...); compiled from cli.ts.
-require('../scripts/rig-bin-launcher.cjs').runNodeScript(__filename, 'skills/mcp/scripts/dist/cli.js');
+const launcher = require('../scripts/rig-bin-launcher.cjs');
+launcher.requireSkillDeps(__filename, 'skills/mcp/scripts', 'mcp');
+launcher.runNodeScript(__filename, 'skills/mcp/scripts/dist/cli.js');

@@ -39,6 +39,10 @@ yarn-error.log*
 
 # package manager
 package-lock.json
+# skills with npm deps ship their lockfile (rig-init --deps runs npm ci from it)
+!plugins/rig/skills/browser/scripts/package-lock.json
+!plugins/rig/skills/mcp/scripts/package-lock.json
+!plugins/rig/skills/markdown-viewer/package-lock.json
 yarn.lock
 pnpm-lock.yaml
 

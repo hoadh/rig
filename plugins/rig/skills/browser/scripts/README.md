@@ -16,14 +16,9 @@ SKILL_DIR="$(rig-browser --dir)"
 ```
 
 
-### Quick Install
+### Installation
 
-```bash
-cd "$(rig-browser --dir)"
-./install.sh  # Auto-checks dependencies and installs
-```
-
-### Manual Installation
+Plugin install: run `rig-init --deps` once in a terminal outside Claude Code. It installs the npm dependencies from `package-lock.json` into ~/.claude/rig/deps/browser and links them here; they survive plugin updates. Other installs: `skills/install.sh` or `install.ps1`.
 
 **Linux/WSL** - Install system dependencies first:
 ```bash
@@ -35,10 +30,6 @@ Or manually:
 sudo apt-get install -y libnss3 libnspr4 libasound2t64 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1
 ```
 
-**All platforms** - Install Node dependencies:
-```bash
-npm install
-```
 
 ## Scripts
 

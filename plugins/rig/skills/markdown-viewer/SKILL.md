@@ -15,13 +15,7 @@ Background HTTP server rendering markdown files with calm, book-like reading exp
 
 ## ⚠️ Installation Required
 
-**This skill requires npm dependencies.** Run one of the following:
-
-```bash
-# Install into this skill's dir (works for the plugin and for file installs)
-cd "$(rig-skill-dir markdown-viewer)"
-npm install
-```
+**This skill requires npm dependencies.** The user installs them once with `rig-init --deps` in a terminal outside Claude Code (plugin install: shared in ~/.claude/rig/deps, linked into the skill at session start, kept across updates). Other installs: `skills/install.sh` or `install.ps1`. Do not run `npm install` in the skill directory.
 
 **Dependencies:** `marked`, `highlight.js`, `gray-matter`
 
@@ -174,7 +168,7 @@ assets/
 ## Dependencies
 
 - Node.js built-in: `http`, `fs`, `path`, `net`
-- npm: `marked`, `highlight.js`, `gray-matter` (installed via `npm install`)
+- npm: `marked`, `highlight.js`, `gray-matter` (installed by `rig-init --deps`)
 
 ## Customization
 

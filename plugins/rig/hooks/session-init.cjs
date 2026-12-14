@@ -81,6 +81,22 @@ function refreshRuntimeCopy() {
 }
 
 /**
+ * Plugin mode only: link this plugin copy's skill node_modules to the shared deps in ~/.claude/rig/deps (installed by
+ * `rig-init --deps`), so deps survive a plugin update. fs only, never npm; links only under the plugin cache.
+ * @returns {string} a line for the context when the user has to act (deps out of date, a stray real node_modules), or ''
+ */
+function linkSkillNpmDeps() {
+  try {
+    if (!isPluginCopy(__filename)) return '';
+    const { link, describeLinkResults } = require('../scripts/skill-npm-deps.cjs');
+    return describeLinkResults(link({ pluginRoot: path.resolve(__dirname, '..') }));
+  } catch (error) {
+    logHookCrash('session-init', error, { event: 'SessionStart', note: 'skill-npm-deps' });
+    return '';
+  }
+}
+
+/**
  * Main hook execution
  */
 async function main() {
@@ -90,6 +106,7 @@ async function main() {
     const data = stdin ? JSON.parse(stdin) : {};
     pruneStaleState();
     refreshRuntimeCopy();
+    const depsNotice = linkSkillNpmDeps();
     const envFile = process.env.CLAUDE_ENV_FILE;
     const source = data.source || 'unknown';
     const sessionId = data.session_id || null;
@@ -217,6 +234,7 @@ async function main() {
       const notice = rig1xHooksNotice({ self: __filename });
       if (notice) out.push(`\n${notice}`);
     }
+    if (depsNotice) out.push(`\n${depsNotice}`);
 
     // Plugin mode only: a plugin cannot ship rules files, so inject the core rules here.
     const coreRules = readPluginCoreRules();

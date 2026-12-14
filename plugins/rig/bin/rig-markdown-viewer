@@ -1,4 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 // Background markdown viewer server (needs the skill's npm deps).
-require('../scripts/rig-bin-launcher.cjs').runNodeScript(__filename, 'skills/markdown-viewer/scripts/server.cjs');
+const launcher = require('../scripts/rig-bin-launcher.cjs');
+launcher.requireSkillDeps(__filename, 'skills/markdown-viewer', 'markdown-viewer');
+launcher.runNodeScript(__filename, 'skills/markdown-viewer/scripts/server.cjs');
