@@ -1,9 +1,13 @@
 # Skills Installation Script for Windows (PowerShell)
 # Installs all dependencies for Claude Code skills
 #
-# Exit codes (rustup model):
-#   0 = Success (full or partial)
-#   1 = Fatal error (no Python, broken venv)
+# Plugin install (../.claude-plugin/plugin.json exists): installs system packages and global npm tools only.
+# Skill npm deps and the Python venv are handled by `rig-init --deps` (~/.claude/rig/deps, ~/.claude/rig/venv).
+# Other roots (Antigravity copy): also installs skill npm deps in place and builds skills/.venv.
+#
+# Exit codes:
+#   0 = Success (warnings such as "not on PATH" may still be printed)
+#   1 = Fatal error (a critical dependency is missing: Node.js, Python or its venv on non-plugin roots)
 #   2 = Partial success (some optional deps failed)
 
 param(
@@ -20,7 +24,14 @@ param(
 # Configuration
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $VenvDir = Join-Path $ScriptDir ".venv"
-$StateDir = $ScriptDir
+# Plugin root: the plugin dir is a replaceable cache, so state and the error summary live in ~/.claude/rig/install.
+$IsPluginRoot = Test-Path (Join-Path $ScriptDir "..\.claude-plugin\plugin.json")
+if ($IsPluginRoot) {
+    $StateDir = Join-Path $HOME ".claude\rig\install"
+    if (-not (Test-Path $StateDir)) { New-Item -ItemType Directory -Path $StateDir -Force | Out-Null }
+} else {
+    $StateDir = $ScriptDir
+}
 $StateFile = Join-Path $StateDir ".install-state.json"
 $LogDir = Join-Path $VenvDir "logs"
 $ErrorSummaryFile = Join-Path $StateDir ".install-error-summary.json"
@@ -36,6 +47,9 @@ if ($env:NON_INTERACTIVE -eq "1") {
 $Script:INSTALLED_CRITICAL = [System.Collections.ArrayList]::new()
 $Script:INSTALLED_OPTIONAL = [System.Collections.ArrayList]::new()
 $Script:FAILED_OPTIONAL = [System.Collections.ArrayList]::new()
+$Script:FAILED_CRITICAL = [System.Collections.ArrayList]::new()
+$Script:FAILED_PIP = [System.Collections.ArrayList]::new()
+$Script:WARNINGS = [System.Collections.ArrayList]::new()
 $Script:SKIPPED_ADMIN = [System.Collections.ArrayList]::new()
 $Script:FINAL_EXIT_CODE = 0
 
@@ -61,6 +75,7 @@ function Track-Failure {
         [string]$Reason
     )
     if ($Category -eq "critical") {
+        [void]$Script:FAILED_CRITICAL.Add("${Name}: ${Reason}")
         $Script:FINAL_EXIT_CODE = 1
     } else {
         [void]$Script:FAILED_OPTIONAL.Add("${Name}: ${Reason}")
@@ -76,6 +91,29 @@ function Track-Skipped {
         [string]$Reason
     )
     [void]$Script:SKIPPED_ADMIN.Add("${Name}: ${Reason}")
+}
+
+function Track-Warning {
+    param([string]$Message)
+    [void]$Script:WARNINGS.Add($Message)
+}
+
+# Add Machine/User PATH entries (registry) that this process does not have yet. Merges instead of replacing, so
+# entries that exist only in this process (fnm, volta, a profile script) are kept.
+function Update-SessionPath {
+    $current = @($env:Path -split ';' | Where-Object { $_ })
+    $seen = @{}
+    foreach ($p in $current) { $seen[$p.TrimEnd('\').ToLowerInvariant()] = $true }
+    $added = @()
+    foreach ($scope in @('Machine', 'User')) {
+        $raw = [System.Environment]::GetEnvironmentVariable('Path', $scope)
+        if (-not $raw) { continue }
+        foreach ($p in ($raw -split ';' | Where-Object { $_ })) {
+            $key = $p.TrimEnd('\').ToLowerInvariant()
+            if (-not $seen.ContainsKey($key)) { $seen[$key] = $true; $added += $p }
+        }
+    }
+    if ($added.Count -gt 0) { $env:Path = (($current + $added) -join ';') }
 }
 
 # ============================================================================
@@ -404,13 +442,16 @@ function Install-WithPackageManager {
         "winget" {
             Write-Info "Installing $DisplayName via winget..."
             # Try user scope first, fallback to machine scope
-            winget install $WingetId --silent --accept-package-agreements --accept-source-agreements --scope user 2>$null
+            winget install -e --id $WingetId --silent --accept-package-agreements --accept-source-agreements --scope user 2>$null
+            $scopeNote = ""
             if ($LASTEXITCODE -ne 0) {
                 # Retry without scope restriction (some packages only support machine-wide)
-                winget install $WingetId --silent --accept-package-agreements --accept-source-agreements 2>$null
+                winget install -e --id $WingetId --silent --accept-package-agreements --accept-source-agreements 2>$null
+                $scopeNote = " (machine-wide: the package has no user-scope installer)"
             }
             if ($LASTEXITCODE -eq 0) {
-                Write-Success "$DisplayName installed via winget"
+                Update-SessionPath
+                Write-Success "$DisplayName installed via winget$scopeNote"
                 Track-Success -Category $Category -Name $DisplayName
                 return $true
             }
@@ -419,6 +460,7 @@ function Install-WithPackageManager {
             Write-Info "Installing $DisplayName via scoop..."
             scoop install $ScoopName 2>$null
             if ($LASTEXITCODE -eq 0) {
+                Update-SessionPath
                 Write-Success "$DisplayName installed via scoop"
                 Track-Success -Category $Category -Name $DisplayName
                 return $true
@@ -429,6 +471,7 @@ function Install-WithPackageManager {
                 Write-Info "Installing $DisplayName via chocolatey..."
                 choco install $ChocoName -y 2>$null
                 if ($LASTEXITCODE -eq 0) {
+                    Update-SessionPath
                     Write-Success "$DisplayName installed via chocolatey"
                     Track-Success -Category $Category -Name $DisplayName
                     return $true
@@ -578,15 +621,6 @@ function Install-SystemDeps {
             -Category "optional"
     }
 
-    # Docker (optional)
-    if (Test-Command "docker") {
-        $dockerVersion = (docker --version)
-        Write-Success "Docker already installed ($dockerVersion)"
-        Track-Success -Category "optional" -Name "Docker"
-    } else {
-        Write-Warning "Docker not found. Skipping (optional)..."
-        Write-Info "Install Docker from: https://docs.docker.com/desktop/install/windows-install/"
-    }
 }
 
 # Install Node.js and npm packages
@@ -603,77 +637,80 @@ function Install-NodeDeps {
             -WingetId "OpenJS.NodeJS.LTS" `
             -ChocoName "nodejs-lts" `
             -ScoopName "nodejs-lts" `
-            -ManualUrl "https://nodejs.org/"
+            -ManualUrl "https://nodejs.org/" `
+            -Category "critical"
 
         if (-not $installed) {
             Write-Error "Node.js is required but could not be installed"
             Write-Info "Please install Node.js manually and re-run this script"
+            $Script:FINAL_EXIT_CODE = 1
+            Write-ErrorSummary
             exit 1
         }
-
-        # Refresh PATH after Node.js install
-        $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+        Update-SessionPath
     }
 
-    # Install global npm packages
+    # Global npm tools. npm 11+ asks for an explicit approval of install scripts (pnpm has one).
     Write-Info "Installing global npm packages..."
+    $npmMajor = 0
+    try { $npmMajor = [int]((npm --version) -split '\.')[0] } catch { }
 
-    $npmPackages = @(
-        "pnpm",
-        "repomix"
-    )
-
+    $npmPackages = @("pnpm", "repomix")
     foreach ($package in $npmPackages) {
-        try {
-            $installed = npm list -g $package 2>&1
-            if ($LASTEXITCODE -eq 0) {
-                Write-Success "$package already installed"
-            } else {
-                Write-Info "Installing $package..."
-                npm install -g $package
-                Write-Success "$package installed"
-            }
-        } catch {
+        $null = npm list -g $package 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Write-Success "$package already installed"
+        } else {
             Write-Info "Installing $package..."
-            npm install -g $package
-            Write-Success "$package installed"
+            $npmArgs = @("install", "-g", "--no-audit", "--no-fund")
+            if ($npmMajor -ge 11 -and $package -eq "pnpm") { $npmArgs += "--allow-scripts=pnpm" }
+            & npm @npmArgs $package
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "$package could not be installed (npm exit $LASTEXITCODE)"
+                Track-Failure -Category "optional" -Name $package -Reason "npm install -g failed"
+                continue
+            }
+        }
+        if (Test-Command $package) {
+            Write-Success "$package is available"
+            Track-Success -Category "optional" -Name $package
+        } else {
+            $prefix = (npm config get prefix 2>$null)
+            Write-Warning "$package is installed in $prefix, which is not on PATH"
+            Track-Success -Category "optional" -Name $package
+            Track-Warning "$package is installed but $prefix is not on PATH. Add it: Settings > System > About > Advanced system settings > Environment Variables > User 'Path' > New > $prefix (then open a new terminal)"
         }
     }
 
-    # Install local npm packages for skills
+    if ($IsPluginRoot) {
+        Write-Info "Skill npm dependencies (browser, mcp, markdown-viewer): handled by rig-init --deps"
+        return
+    }
+
+    # Non-plugin roots: skill npm dependencies are installed next to the skills.
     Write-Info "Installing local npm packages for skills..."
-
-    # browser
-    $chromeDevToolsPath = Join-Path $ScriptDir "browser\scripts"
-    $chromePackageJson = Join-Path $chromeDevToolsPath "package.json"
-    if ((Test-Path $chromeDevToolsPath) -and (Test-Path $chromePackageJson)) {
-        Write-Info "Installing browser dependencies..."
-        Push-Location $chromeDevToolsPath
-        npm install --quiet
+    $skillDirs = @(
+        @{ Name = "browser"; Path = (Join-Path $ScriptDir "browser\scripts") },
+        @{ Name = "mcp"; Path = (Join-Path $ScriptDir "mcp\scripts") },
+        @{ Name = "markdown-viewer"; Path = (Join-Path $ScriptDir "markdown-viewer") }
+    )
+    foreach ($skill in $skillDirs) {
+        if (-not (Test-Path (Join-Path $skill.Path "package.json"))) { continue }
+        Write-Info "Installing $($skill.Name) dependencies..."
+        Push-Location $skill.Path
+        if (Test-Path (Join-Path $skill.Path "package-lock.json")) {
+            npm ci --no-audit --no-fund
+        } else {
+            npm install --no-audit --no-fund
+        }
+        $code = $LASTEXITCODE
         Pop-Location
-        Write-Success "browser dependencies installed"
-    }
-
-    # mcp
-    $mcpManagementPath = Join-Path $ScriptDir "mcp\scripts"
-    $mcpPackageJson = Join-Path $mcpManagementPath "package.json"
-    if ((Test-Path $mcpManagementPath) -and (Test-Path $mcpPackageJson)) {
-        Write-Info "Installing mcp dependencies..."
-        Push-Location $mcpManagementPath
-        npm install --quiet
-        Pop-Location
-        Write-Success "mcp dependencies installed"
-    }
-
-    # markdown-viewer (marked, highlight.js, gray-matter)
-    $novelViewerPath = Join-Path $ScriptDir "markdown-viewer"
-    $novelViewerPackageJson = Join-Path $novelViewerPath "package.json"
-    if ((Test-Path $novelViewerPath) -and (Test-Path $novelViewerPackageJson)) {
-        Write-Info "Installing markdown-viewer dependencies..."
-        Push-Location $novelViewerPath
-        npm install --quiet
-        Pop-Location
-        Write-Success "markdown-viewer dependencies installed"
+        if ($code -eq 0) {
+            Write-Success "$($skill.Name) dependencies installed"
+            Track-Success -Category "optional" -Name "$($skill.Name) npm deps"
+        } else {
+            Track-Failure -Category "optional" -Name "$($skill.Name) npm deps" -Reason "npm exit $code"
+        }
     }
 }
 
@@ -717,6 +754,11 @@ function Try-PipInstall {
 # Setup Python virtual environment
 function Setup-PythonEnv {
     Write-Header "Setting Up Python Environment"
+
+    if ($IsPluginRoot) {
+        Write-Info "Python venv: handled by rig-init --deps (rig-python builds ~/.claude/rig/venv)"
+        return
+    }
 
     # Suppress pip version check notices that trigger PowerShell NativeCommandError
     # Set early to affect all pip operations in this function
@@ -862,6 +904,7 @@ function Setup-PythonEnv {
                 } else {
                     $pkgFail++
                     Track-Failure -Category "optional" -Name "${skillName}:${line}" -Reason "Package install failed"
+                    [void]$Script:FAILED_PIP.Add($line)
                 }
             }
 
@@ -914,6 +957,7 @@ function Setup-PythonEnv {
             } else {
                 $pkgFail++
                 Track-Failure -Category "optional" -Name "scripts:${line}" -Reason "Package install failed"
+                [void]$Script:FAILED_PIP.Add($line)
             }
         }
 
@@ -947,7 +991,10 @@ function Setup-PythonEnv {
 function Test-Installations {
     Write-Header "Verifying Installations"
 
-    $tools = @{
+    # winget/scoop write PATH to the registry; pick up new entries before checking.
+    Update-SessionPath
+
+    $tools = [ordered]@{
         "ffmpeg" = "FFmpeg"
         "magick" = "ImageMagick"
         "node" = "Node.js"
@@ -962,17 +1009,10 @@ function Test-Installations {
         }
     }
 
-    $npmPackages = @("pnpm", "repomix")
-    foreach ($package in $npmPackages) {
-        if (Test-Command $package) {
-            Write-Success "$package CLI is available"
-        } else {
-            Write-Warning "$package CLI is not available"
-        }
-    }
+    # pnpm and repomix: checked right after their install (Install-NodeDeps), with a PATH hint when needed.
 
-    # Check Python packages
-    if (Test-Path $VenvDir) {
+    # Check Python packages (non-plugin roots; plugin roots use rig-python)
+    if (-not $IsPluginRoot -and (Test-Path $VenvDir)) {
         $activateScript = Join-Path $VenvDir "Scripts\Activate.ps1"
         & $activateScript
 
@@ -996,10 +1036,10 @@ function Test-Installations {
 # ============================================================================
 
 function Get-RemediationCommands {
-    $hasSudoSkipped = $Script:SKIPPED_ADMIN.Count -gt 0
-    $hasPythonFailed = $Script:FAILED_OPTIONAL.Count -gt 0
+    $hasAdminSkipped = $Script:SKIPPED_ADMIN.Count -gt 0
+    $hasPipFailed = $Script:FAILED_PIP.Count -gt 0
 
-    if (-not $hasSudoSkipped -and -not $hasPythonFailed) {
+    if (-not $hasAdminSkipped -and -not $hasPipFailed) {
         return
     }
 
@@ -1009,30 +1049,24 @@ function Get-RemediationCommands {
     Write-Host "---------------------------------------------------" -ForegroundColor Blue
     Write-Host ""
 
-    if ($hasSudoSkipped) {
+    if ($hasAdminSkipped) {
         Write-Host "# System packages (use winget or scoop):"
         foreach ($item in $Script:SKIPPED_ADMIN) {
             $pkg = ($item -split ':')[0]
             switch ($pkg) {
-                "FFmpeg" { Write-Host "winget install Gyan.FFmpeg" }
-                "ImageMagick" { Write-Host "winget install ImageMagick.ImageMagick" }
+                "FFmpeg" { Write-Host "winget install -e --id Gyan.FFmpeg" }
+                "ImageMagick" { Write-Host "winget install -e --id ImageMagick.ImageMagick" }
                 default { Write-Host "# ${pkg}: see documentation" }
             }
         }
         Write-Host ""
     }
 
-    if ($hasPythonFailed) {
+    if ($hasPipFailed) {
         Write-Host "# Python packages (may require build tools):"
         Write-Host "# Install Visual Studio Build Tools: https://visualstudio.microsoft.com/visual-cpp-build-tools/"
         Write-Host "$VenvDir\Scripts\Activate.ps1"
-
-        foreach ($item in $Script:FAILED_OPTIONAL) {
-            $pkg = ($item -split ':')[0]
-            # Extract package name from skill:package format
-            if ($pkg -match ':') {
-                $pkg = ($pkg -split ':')[1]
-            }
+        foreach ($pkg in $Script:FAILED_PIP) {
             Write-Host "pip install $pkg"
         }
         Write-Host ""
@@ -1059,23 +1093,38 @@ function Write-FinalReport {
         Write-Host ""
     }
 
+    # Warnings section (installed but needs attention)
+    if ($Script:WARNINGS.Count -gt 0) {
+        Write-Host "Warnings ($($Script:WARNINGS.Count)):" -ForegroundColor Yellow
+        foreach ($item in $Script:WARNINGS) {
+            Write-Host "  [~] $item" -ForegroundColor Yellow
+        }
+        Write-Host ""
+    }
+
     # Skipped section
     if ($Script:SKIPPED_ADMIN.Count -gt 0) {
         Write-Host "Skipped ($($Script:SKIPPED_ADMIN.Count)):" -ForegroundColor Yellow
         foreach ($item in $Script:SKIPPED_ADMIN) {
-            $name = ($item -split ':')[0]
-            $reason = ($item -split ':')[1]
+            $name, $reason = $item -split ': ', 2
             Write-Host "  [~] $name ($reason)" -ForegroundColor Yellow
         }
         Write-Host ""
     }
 
-    # Degraded/Failed section
+    # Failed sections
+    if ($Script:FAILED_CRITICAL.Count -gt 0) {
+        Write-Host "Failed, critical ($($Script:FAILED_CRITICAL.Count)):" -ForegroundColor Red
+        foreach ($item in $Script:FAILED_CRITICAL) {
+            $name, $reason = $item -split ': ', 2
+            Write-Host "  [X] $name ($reason)" -ForegroundColor Red
+        }
+        Write-Host ""
+    }
     if ($Script:FAILED_OPTIONAL.Count -gt 0) {
-        Write-Host "Degraded ($($Script:FAILED_OPTIONAL.Count)):" -ForegroundColor Red
+        Write-Host "Failed, optional ($($Script:FAILED_OPTIONAL.Count)):" -ForegroundColor Red
         foreach ($item in $Script:FAILED_OPTIONAL) {
-            $name = ($item -split ':')[0]
-            $reason = ($item -split ':')[1]
+            $name, $reason = $item -split ': ', 2
             Write-Host "  [!] $name ($reason)" -ForegroundColor Red
         }
         Write-Host ""
@@ -1087,7 +1136,7 @@ function Write-FinalReport {
     # Exit status line
     Write-Host "===================================================" -ForegroundColor Blue
     switch ($Script:FINAL_EXIT_CODE) {
-        0 { Write-Host " Exit: 0 (success - all dependencies installed)" -ForegroundColor Green }
+        0 { Write-Host " Exit: 0 (success)" -ForegroundColor Green }
         1 { Write-Host " Exit: 1 (failed - critical dependencies missing)" -ForegroundColor Red }
         2 { Write-Host " Exit: 2 (partial - some optional deps failed)" -ForegroundColor Yellow }
     }
@@ -1096,23 +1145,29 @@ function Write-FinalReport {
 }
 
 function Write-ErrorSummary {
-    # Only write if there are failures
+    # Only write if there are failures; drop a stale summary from an earlier run otherwise.
     if ($Script:FINAL_EXIT_CODE -eq 0) {
+        if (Test-Path $ErrorSummaryFile) { Remove-Item $ErrorSummaryFile -ErrorAction SilentlyContinue }
         return
     }
 
-    # Build JSON structure
+    $remediation = @{}
+    if ($Script:SKIPPED_ADMIN.Count -gt 0) {
+        $remediation.winget_packages = "winget install -e --id Gyan.FFmpeg; winget install -e --id ImageMagick.ImageMagick"
+    }
+    if ($Script:FAILED_PIP.Count -gt 0) {
+        $remediation.build_tools = "https://visualstudio.microsoft.com/visual-cpp-build-tools/"
+        $remediation.pip_retry = "$VenvDir\Scripts\Activate.ps1; pip install <package>"
+    }
+
     $summary = @{
         exit_code = $Script:FINAL_EXIT_CODE
-        timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
-        critical_failures = @()
+        timestamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+        critical_failures = @($Script:FAILED_CRITICAL)
         optional_failures = @($Script:FAILED_OPTIONAL)
+        warnings = @($Script:WARNINGS)
         skipped = @($Script:SKIPPED_ADMIN)
-        remediation = @{
-            winget_packages = "winget install Gyan.FFmpeg ImageMagick.ImageMagick"
-            build_tools = "https://visualstudio.microsoft.com/visual-cpp-build-tools/"
-            pip_retry = "$VenvDir\Scripts\Activate.ps1; pip install <package>"
-        }
+        remediation = $remediation
     }
 
     # Use Out-File with UTF8NoBOM for proper JSON encoding (PS 6+) or UTF8 (PS 5)
@@ -1128,9 +1183,15 @@ function Write-ErrorSummary {
 
 # Print usage instructions (now just brief tips)
 function Show-Usage {
-    Write-Host "To use the Python virtual environment:" -ForegroundColor Green
-    Write-Host "  $VenvDir\Scripts\Activate.ps1"
-    Write-Host ""
+    if (-not $IsPluginRoot -and (Test-Path (Join-Path $VenvDir "Scripts\python.exe"))) {
+        Write-Host "To use the Python virtual environment:" -ForegroundColor Green
+        Write-Host "  $VenvDir\Scripts\Activate.ps1"
+        Write-Host ""
+    }
+    if ($Script:WARNINGS.Count -gt 0) {
+        Write-Host "After fixing PATH, open a new terminal so it takes effect." -ForegroundColor Yellow
+        Write-Host ""
+    }
     Write-Host "For more information, see:" -ForegroundColor Blue
     Write-Host "  $ScriptDir\INSTALLATION.md"
     Write-Host ""
@@ -1154,7 +1215,7 @@ function Show-Help {
     Write-Host "  -Help                         Show this help message"
     Write-Host ""
     Write-Host "Exit Codes:"
-    Write-Host "  0  Success (all dependencies installed)"
+    Write-Host "  0  Success (warnings such as `"not on PATH`" may be printed)"
     Write-Host "  1  Fatal error (critical dependencies missing)"
     Write-Host "  2  Partial success (some optional deps failed)"
     Write-Host ""
@@ -1216,7 +1277,8 @@ function Main {
 
     # Confirm installation (skip if -Y flag or NON_INTERACTIVE env is set)
     if (-not $Y) {
-        $confirmation = Get-UserInput -Prompt "This will install system packages and Node.js dependencies. Continue? (y/N)" -Default "N"
+        $what = if ($IsPluginRoot) { "system packages (ffmpeg, imagemagick) and global npm tools (pnpm, repomix)" } else { "system packages, global npm tools, skill npm dependencies and the Python venv" }
+        $confirmation = Get-UserInput -Prompt "This will install $what. Continue? (y/N)" -Default "N"
         if ($confirmation -ne 'y' -and $confirmation -ne 'Y') {
             Write-Warning "Installation cancelled"
             exit 0
