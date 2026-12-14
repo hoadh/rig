@@ -113,6 +113,9 @@ function createTextRewriter(dirRenames, knownSkillNames) {
       .replace(/\$\(rig-skill-dir ([a-z][a-z0-9-]*)\)|(?<![\w./$-])rig-skill-dir ([a-z][a-z0-9-]*)(?![\w.-])/g, (_, a, b) => `${R}/skills/${a || b}`)
       .replace(new RegExp(`${bareBin('rig-browser')} --dir`, 'g'), `${R}/skills/browser/scripts`)
       .replace(new RegExp(`${bareBin('rig-browser')} <script>`, 'g'), `node ${R}/skills/browser/scripts/<script>.js`)
+      // Skill deps: Antigravity has no rig-init; its skills installer installs them in place (and builds skills/.venv).
+      .replace(/(?<![\w./$-])rig-init --deps(?![\w-])(`?)((?: once)?) (\(?)in a terminal outside Claude Code/g, `bash ${R}/skills/install.sh$1$2 $3in a terminal`)
+      .replace(/(?<![\w./$-])rig-init --deps(?![\w-])/g, `bash ${R}/skills/install.sh`)
       .replace(BIN_COMMAND_PATTERN, (_, name) => BIN_COMMANDS_IN_SKILLS.get(name))
       .replace(RESOLVE_ENV_LINE, '');
     return out.replace(/(?<![\w-])(\/?)rig:([a-z0-9-]+)/g, (whole, slash, name) => (knownSkillNames.has(name) ? `${slash}${name}` : whole));
@@ -153,8 +156,10 @@ const setFrontmatterName = (text, name) => text.replace(/^---\r?\n[\s\S]*?\r?\n-
 
 /** Drop a `## Heading` section (up to the next `## ` heading) from markdown. */
 function dropSection(text, heading) {
-  const start = text.indexOf(`\n## ${heading}\n`);
-  if (start === -1) return text;
+  // CRLF too: a Windows checkout with core.autocrlf has CRLF Markdown.
+  const startMatch = new RegExp(`\n## ${escapeRegExp(heading)}\r?\n`).exec(text);
+  if (!startMatch) return text;
+  const start = startMatch.index;
   const next = text.indexOf('\n## ', start + 1);
   return text.slice(0, start + 1) + (next === -1 ? '' : text.slice(next + 1));
 }

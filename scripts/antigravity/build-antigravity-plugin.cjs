@@ -61,11 +61,14 @@ function buildOutputs({ root, listFiles = gitTrackedFiles }) {
     outputs.set(rel, { content, mode, verbatim });
   };
   const read = (rel) => fs.readFileSync(path.join(root, rel));
+  // Text the generator transforms is read with LF endings: a Windows checkout with core.autocrlf has CRLF, and every
+  // rewrite rule (section drops, title strips) is written for LF, so the output matches a Linux build byte for byte.
+  const readText = (rel) => read(rel).toString('utf8').replace(/\r\n/g, '\n');
   const modeOf = (rel) => fs.statSync(path.join(root, rel)).mode & 0o777;
   /** Copy a source file: text through `transform`, binaries and file modes untouched. */
   const copy = (srcRel, destRel, transform = (s) => s, opts = {}) => {
     const buf = read(srcRel);
-    put(destRel, buf.includes(0) || opts.verbatim ? buf : transform(buf.toString('utf8')), { mode: modeOf(srcRel), ...opts });
+    put(destRel, buf.includes(0) || opts.verbatim ? buf : transform(buf.toString('utf8').replace(/\r\n/g, '\n')), { mode: modeOf(srcRel), ...opts });
   };
 
   const skillFiles = listFiles(root, `${PLUGIN_SRC}/skills`);
@@ -124,8 +127,8 @@ function buildOutputs({ root, listFiles = gitTrackedFiles }) {
   const manifest = buildManifest({ claudeManifest, n });
   put('.antigravity-plugin/plugin.json', `${JSON.stringify(manifest, null, 2)}\n`);
   put('rules/AGENTS.md', buildRulesFile({
-    coreRules: t.convertRule(read(`${PLUGIN_SRC}/rules/core-rules.md`).toString('utf8'), rewrite),
-    conceptNote: read(`${ADAPTER_DIR}/claude-code-concepts-in-antigravity.md`).toString('utf8'),
+    coreRules: t.convertRule(readText(`${PLUGIN_SRC}/rules/core-rules.md`), rewrite),
+    conceptNote: readText(`${ADAPTER_DIR}/claude-code-concepts-in-antigravity.md`),
   }));
   put('README.md', buildReadme({ version: claudeManifest.version, agyVersion: manifest.version }));
 

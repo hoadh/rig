@@ -43,6 +43,9 @@ test('plugin bin commands map to absolute-style <Rig root> script paths', () => 
   assert.strictEqual(rewrite('rig-validate-docs docs/'), `node ${R}/scripts/validate-docs.cjs docs/`);
   assert.strictEqual(rewrite('`rig-migrate-docs docs/ --apply`'), `\`node ${R}/scripts/migrate-docs-to-diataxis-layout.cjs docs/ --apply\``);
   assert.strictEqual(rewrite('rig-python scan.py'), 'python3 scan.py');
+  assert.strictEqual(rewrite('run `rig-init --deps` once in a terminal outside Claude Code.'), `run \`bash ${R}/skills/install.sh\` once in a terminal.`);
+  assert.strictEqual(rewrite('Run rig-init --deps (in a terminal outside Claude Code) now'), `Run bash ${R}/skills/install.sh (in a terminal) now`);
+  assert.strictEqual(rewrite('(installed by `rig-init --deps`)'), `(installed by \`bash ${R}/skills/install.sh\`)`);
   assert.ok(t.AGENT_SCRIPT_FILES.includes('validate-docs.cjs') && t.AGENT_SCRIPT_FILES.includes('migrate-docs-to-diataxis-layout.cjs'));
 });
 
@@ -111,4 +114,11 @@ test('noteClaudeOnlySkillRefs (L8): links, paths and rig:<x> mentions of Claude 
     assert.strictEqual(n(input), want, input);
     assert.strictEqual(n(n(input)), want, `idempotent: ${input}`);
   }
+});
+
+test('dropSection removes a level-2 section with its subsections, with LF or CRLF line endings', () => {
+  const lf = '# T\n\n## Where is `<kit>`?\n\nx\n\n### Sub\n\ny\n\n## Next\n\nz\n';
+  assert.strictEqual(t.dropSection(lf, 'Where is `<kit>`?'), '# T\n\n## Next\n\nz\n');
+  assert.strictEqual(t.dropSection(lf.replace(/\n/g, '\r\n'), 'Where is `<kit>`?'), '# T\r\n\r\n## Next\r\n\r\nz\r\n');
+  assert.strictEqual(t.dropSection(lf, 'Missing'), lf);
 });
