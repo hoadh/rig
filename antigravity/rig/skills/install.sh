@@ -2,9 +2,14 @@
 # Skills Installation Script for Linux/macOS
 # Installs all dependencies for Claude Code skills
 #
-# Exit codes (rustup model):
-#   0 = Success (full or partial)
-#   1 = Fatal error (no Python, broken venv)
+# Plugin install (../.claude-plugin/plugin.json exists): installs system packages and global npm tools only.
+# Skill npm deps and the Python venv are handled by `rig-init --deps` (~/.claude/rig/deps, ~/.claude/rig/venv).
+# Other roots (Antigravity copy): also installs skill npm deps in place and builds skills/.venv.
+# sudo is used only with --with-sudo (or when already root).
+#
+# Exit codes:
+#   0 = Success (warnings such as "not on PATH" may still be printed)
+#   1 = Fatal error (a critical dependency is missing: Node.js, Python or its venv on non-plugin roots)
 #   2 = Partial success (some optional deps failed)
 
 # set -e removed - we handle errors per-phase
@@ -40,7 +45,15 @@ NC='\033[0m' # No Color
 # Configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV_DIR="$SCRIPT_DIR/.venv"
-STATE_DIR="$SCRIPT_DIR"
+# Plugin root: the plugin dir is a replaceable cache, so state and the error summary live in ~/.claude/rig/install.
+IS_PLUGIN_ROOT=false
+if [[ -f "$SCRIPT_DIR/../.claude-plugin/plugin.json" ]]; then
+    IS_PLUGIN_ROOT=true
+    STATE_DIR="$HOME/.claude/rig/install"
+    mkdir -p "$STATE_DIR"
+else
+    STATE_DIR="$SCRIPT_DIR"
+fi
 STATE_FILE="$STATE_DIR/.install-state.json"
 LOG_DIR="$VENV_DIR/logs"
 
@@ -48,6 +61,9 @@ LOG_DIR="$VENV_DIR/logs"
 declare -a INSTALLED_CRITICAL=()
 declare -a INSTALLED_OPTIONAL=()
 declare -a FAILED_OPTIONAL=()
+declare -a FAILED_CRITICAL=()
+declare -a FAILED_PIP=()
+declare -a WARNINGS=()
 declare -a SKIPPED_SUDO=()
 FINAL_EXIT_CODE=0
 
@@ -226,6 +242,7 @@ track_success() {
 track_failure() {
     local category="$1" name="$2" reason="$3"
     if [[ "$category" == "critical" ]]; then
+        FAILED_CRITICAL+=("$name: $reason")
         FINAL_EXIT_CODE=1
     else
         FAILED_OPTIONAL+=("$name: $reason")
@@ -236,6 +253,10 @@ track_failure() {
 track_skipped() {
     local name="$1" reason="$2"
     SKIPPED_SUDO+=("$name: $reason")
+}
+
+track_warning() {
+    WARNINGS+=("$1")
 }
 
 # ============================================================================
@@ -520,10 +541,8 @@ install_system_deps() {
         print_success "PostgreSQL client already installed"
     fi
 
-    # Docker (optional - just check)
-    if command_exists docker; then
-        print_success "Docker already installed ($(docker --version))"
-    fi
+    # New binaries may land in PATH dirs the shell has cached lookups for.
+    hash -r 2>/dev/null || true
 }
 
 # Install Node.js and npm packages
@@ -565,12 +584,24 @@ install_node_deps() {
                     fi
                     ;;
                 debian)
-                    # Debian/Ubuntu: use nodesource
+                    # Debian/Ubuntu: use nodesource (needs sudo)
+                    if [[ "$WITH_SUDO" != "true" ]]; then
+                        print_warning "Node.js installation requires --with-sudo"
+                        print_info "Install Node.js 20+ from https://nodejs.org or rerun with --with-sudo"
+                        track_failure "critical" "Node.js" "requires --with-sudo"
+                        return 1
+                    fi
                     curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
                     sudo apt-get install -y nodejs
                     ;;
                 redhat)
-                    # RHEL/CentOS/Fedora: use nodesource
+                    # RHEL/CentOS/Fedora: use nodesource (needs sudo)
+                    if [[ "$WITH_SUDO" != "true" ]]; then
+                        print_warning "Node.js installation requires --with-sudo"
+                        print_info "Install Node.js 20+ from https://nodejs.org or rerun with --with-sudo"
+                        track_failure "critical" "Node.js" "requires --with-sudo"
+                        return 1
+                    fi
                     curl -fsSL https://rpm.nodesource.com/setup_20.x | sudo bash -
                     if command_exists dnf; then
                         sudo dnf install -y nodejs
@@ -603,55 +634,82 @@ install_node_deps() {
         "repomix:repomix"
     )
 
+    # npm 11+ asks for an explicit approval of install scripts (pnpm has one).
+    local npm_major
+    npm_major=$(npm --version 2>/dev/null | cut -d. -f1)
+    [[ "$npm_major" =~ ^[0-9]+$ ]] || npm_major=0
+
     for package_pair in "${npm_packages[@]}"; do
         # Split "package:command" on colon
         IFS=':' read -r package cmd <<< "$package_pair"
 
-        # Check CLI command first (handles standalone installs like brew, curl, etc.)
-        if command_exists "$cmd"; then
-            version=$("$cmd" --version 2>&1 | head -n1 || echo "available")
-            print_success "$package already installed ($version)"
-        # Fallback: check if installed via npm registry
-        elif npm list -g "$package" >/dev/null 2>&1; then
-            print_success "$package already installed via npm"
+        if command_exists "$cmd" || npm list -g "$package" >/dev/null 2>&1; then
+            print_success "$package already installed"
         else
             print_info "Installing $package..."
-            npm install -g "$package" 2>/dev/null || {
-                print_warning "Failed to install $package globally. Trying with sudo..."
-                sudo npm install -g "$package"
-            }
-            print_success "$package installed"
+            local npm_args=(install -g --no-audit --no-fund)
+            if [[ "$npm_major" -ge 11 && "$package" == "pnpm" ]]; then
+                npm_args+=(--allow-scripts=pnpm)
+            fi
+            if ! npm "${npm_args[@]}" "$package"; then
+                if [[ "$WITH_SUDO" == "true" ]]; then
+                    print_warning "Failed to install $package globally. Retrying with sudo (--with-sudo)..."
+                    sudo npm "${npm_args[@]}" "$package" || {
+                        track_failure "optional" "$package" "npm install -g failed"
+                        continue
+                    }
+                else
+                    print_warning "Failed to install $package globally (no write access to the npm prefix?)"
+                    print_info "Fix: npm config set prefix ~/.npm-global, add ~/.npm-global/bin to PATH, rerun; or rerun with --with-sudo"
+                    track_failure "optional" "$package" "npm install -g failed"
+                    continue
+                fi
+            fi
+        fi
+        hash -r 2>/dev/null || true
+        if command_exists "$cmd"; then
+            print_success "$package is available"
+            track_success "optional" "$package"
+        else
+            local npm_bin
+            npm_bin="$(npm config get prefix 2>/dev/null)/bin"
+            print_warning "$package is installed in $npm_bin, which is not on PATH"
+            track_success "optional" "$package"
+            track_warning "$package is installed but $npm_bin is not on PATH. Add to your shell profile: export PATH=\"\$PATH:$npm_bin\" (then open a new terminal)"
         fi
     done
 
-    # Install local npm packages for skills
+    if [[ "$IS_PLUGIN_ROOT" == "true" ]]; then
+        print_info "Skill npm dependencies (browser, mcp, markdown-viewer): handled by rig-init --deps"
+        return 0
+    fi
+
+    # Non-plugin roots: skill npm dependencies are installed next to the skills.
     print_info "Installing local npm packages for skills..."
-
-    # browser
-    if [ -d "$SCRIPT_DIR/browser/scripts" ] && [ -f "$SCRIPT_DIR/browser/scripts/package.json" ]; then
-        print_info "Installing browser dependencies..."
-        (cd "$SCRIPT_DIR/browser/scripts" && npm install --quiet)
-        print_success "browser dependencies installed"
-    fi
-
-    # mcp
-    if [ -d "$SCRIPT_DIR/mcp/scripts" ] && [ -f "$SCRIPT_DIR/mcp/scripts/package.json" ]; then
-        print_info "Installing mcp dependencies..."
-        (cd "$SCRIPT_DIR/mcp/scripts" && npm install --quiet)
-        print_success "mcp dependencies installed"
-    fi
-
-    # markdown-viewer (marked, highlight.js, gray-matter)
-    if [ -d "$SCRIPT_DIR/markdown-viewer" ] && [ -f "$SCRIPT_DIR/markdown-viewer/package.json" ]; then
-        print_info "Installing markdown-viewer dependencies..."
-        (cd "$SCRIPT_DIR/markdown-viewer" && npm install --quiet)
-        print_success "markdown-viewer dependencies installed"
-    fi
+    local skill_dir skill_name
+    for skill_dir in "browser/scripts" "mcp/scripts" "markdown-viewer"; do
+        [[ -f "$SCRIPT_DIR/$skill_dir/package.json" ]] || continue
+        skill_name="${skill_dir%%/*}"
+        print_info "Installing $skill_name dependencies..."
+        local npm_cmd=(npm install --no-audit --no-fund)
+        [[ -f "$SCRIPT_DIR/$skill_dir/package-lock.json" ]] && npm_cmd=(npm ci --no-audit --no-fund)
+        if (cd "$SCRIPT_DIR/$skill_dir" && "${npm_cmd[@]}"); then
+            print_success "$skill_name dependencies installed"
+            track_success "optional" "$skill_name npm deps"
+        else
+            track_failure "optional" "$skill_name npm deps" "npm install failed"
+        fi
+    done
 }
 
 # Setup Python virtual environment
 setup_python_env() {
     print_header "Setting Up Python Environment"
+
+    if [[ "$IS_PLUGIN_ROOT" == "true" ]]; then
+        print_info "Python venv: handled by rig-init --deps (rig-python builds ~/.claude/rig/venv)"
+        return 0
+    fi
 
     # Track successful and failed installations
     local successful_skills=()
@@ -669,7 +727,8 @@ setup_python_env() {
         fi
     else
         print_error "Python3 not found. Please install Python 3.7+"
-        exit 1
+        track_failure "critical" "Python" "python3 not found"
+        return 1
     fi
 
     # Create virtual environment (or recreate if corrupted)
@@ -798,6 +857,7 @@ setup_python_env() {
                     else
                         pkg_fail=$((pkg_fail + 1))
                         track_failure "optional" "$skill_name:$line" "Package install failed"
+                        FAILED_PIP+=("$line")
                     fi
                 done < "$skill_dir/scripts/requirements.txt"
 
@@ -848,6 +908,7 @@ setup_python_env() {
             else
                 pkg_fail=$((pkg_fail + 1))
                 track_failure "optional" "scripts:$line" "Package install failed"
+                FAILED_PIP+=("$line")
             fi
         done < "$SCRIPTS_REQ"
 
@@ -881,6 +942,7 @@ setup_python_env() {
 # Verify installations
 verify_installations() {
     print_header "Verifying Installations"
+    hash -r 2>/dev/null || true
 
     # FFmpeg
     if command_exists ffmpeg; then
@@ -909,21 +971,10 @@ verify_installations() {
         print_warning "npm is not available"
     fi
 
-    declare -a npm_packages=(
-        "pnpm"
-        "repomix"
-    )
+    # pnpm and repomix: checked right after their install (install_node_deps), with a PATH hint when needed.
 
-    for package in "${npm_packages[@]}"; do
-        if command_exists "$package"; then
-            print_success "$package CLI is available"
-        else
-            print_warning "$package CLI is not available"
-        fi
-    done
-
-    # Check Python packages
-    if [ -d "$VENV_DIR" ]; then
+    # Check Python packages (non-plugin roots; plugin roots use rig-python)
+    if [[ "$IS_PLUGIN_ROOT" != "true" ]] && [ -d "$VENV_DIR" ]; then
         source "$VENV_DIR/bin/activate"
         if python -c "import google.genai" 2>/dev/null; then
             print_success "google-genai Python package is available"
@@ -948,7 +999,7 @@ generate_remediation_commands() {
     fi
 
     # Check if we have Python package failures
-    if [[ ${#FAILED_OPTIONAL[@]} -gt 0 ]]; then
+    if [[ ${#FAILED_PIP[@]} -gt 0 ]]; then
         has_python_failed=true
     fi
 
@@ -1046,12 +1097,7 @@ generate_remediation_commands() {
         esac
         echo "source $VENV_DIR/bin/activate"
 
-        for item in "${FAILED_OPTIONAL[@]}"; do
-            local pkg="${item%%:*}"
-            # Extract package name from skill:package format
-            if [[ "$pkg" == *":"* ]]; then
-                pkg="${pkg#*:}"
-            fi
+        for pkg in "${FAILED_PIP[@]}"; do
             echo "pip install $pkg"
         done
         echo ""
@@ -1078,6 +1124,15 @@ print_final_report() {
         echo ""
     fi
 
+    # Warnings section (installed but needs attention)
+    if [[ ${#WARNINGS[@]} -gt 0 ]]; then
+        echo -e "${YELLOW}Warnings (${#WARNINGS[@]}):${NC}"
+        for item in "${WARNINGS[@]}"; do
+            echo -e "  ${YELLOW}~${NC} $item"
+        done
+        echo ""
+    fi
+
     # Skipped section
     if [[ ${#SKIPPED_SUDO[@]} -gt 0 ]]; then
         echo -e "${YELLOW}Skipped (${#SKIPPED_SUDO[@]}):${NC}"
@@ -1089,9 +1144,18 @@ print_final_report() {
         echo ""
     fi
 
-    # Degraded/Failed section
+    # Failed sections
+    if [[ ${#FAILED_CRITICAL[@]} -gt 0 ]]; then
+        echo -e "${RED}Failed, critical (${#FAILED_CRITICAL[@]}):${NC}"
+        for item in "${FAILED_CRITICAL[@]}"; do
+            local name="${item%%:*}"
+            local reason="${item#*:}"
+            echo -e "  ${RED}x${NC} $name (${reason# })"
+        done
+        echo ""
+    fi
     if [[ ${#FAILED_OPTIONAL[@]} -gt 0 ]]; then
-        echo -e "${RED}Degraded (${#FAILED_OPTIONAL[@]}):${NC}"
+        echo -e "${RED}Failed, optional (${#FAILED_OPTIONAL[@]}):${NC}"
         for item in "${FAILED_OPTIONAL[@]}"; do
             local name="${item%%:*}"
             local reason="${item#*:}"
@@ -1106,7 +1170,7 @@ print_final_report() {
     # Exit status line
     echo -e "${BLUE}===================================================${NC}"
     case $FINAL_EXIT_CODE in
-        0) echo -e " ${GREEN}Exit: 0 (success - all dependencies installed)${NC}" ;;
+        0) echo -e " ${GREEN}Exit: 0 (success)${NC}" ;;
         1) echo -e " ${RED}Exit: 1 (failed - critical dependencies missing)${NC}" ;;
         2) echo -e " ${YELLOW}Exit: 2 (partial - some optional deps failed)${NC}" ;;
     esac
@@ -1119,20 +1183,33 @@ json_escape() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' ' | tr '\r' ' ' | tr '\t' ' '
 }
 
+# JSON array of the given strings ("[]" when none)
+json_array() {
+    local out="[" first=true item
+    for item in "$@"; do
+        if [[ "$first" == "true" ]]; then first=false; else out+=","; fi
+        out+="\"$(json_escape "$item")\""
+    done
+    printf '%s]' "$out"
+}
+
 # Write structured error summary for CLI to parse
 write_error_summary() {
-    # Only write if there are failures
-    if [[ $FINAL_EXIT_CODE -eq 0 ]]; then
-        return 0
-    fi
-
     # Write to a file that CLI can read
     local summary_file="$STATE_DIR/.install-error-summary.json"
 
+    # Only write if there are failures; drop a stale summary from an earlier run otherwise.
+    if [[ $FINAL_EXIT_CODE -eq 0 ]]; then
+        rm -f "$summary_file"
+        return 0
+    fi
+
     # Build JSON arrays carefully for bash compatibility
-    local critical_json="[]"
-    local optional_json="[]"
-    local skipped_json="[]"
+    local critical_json optional_json skipped_json warnings_json
+    critical_json=$(json_array "${FAILED_CRITICAL[@]}")
+    warnings_json=$(json_array "${WARNINGS[@]}")
+    optional_json="[]"
+    skipped_json="[]"
 
     if [[ ${#FAILED_OPTIONAL[@]} -gt 0 ]]; then
         optional_json="["
@@ -1192,6 +1269,19 @@ write_error_summary() {
             ;;
     esac
 
+    # Only the remediation that applies to what failed
+    local remediation_json="" sep=""
+    if [[ ${#SKIPPED_SUDO[@]} -gt 0 ]]; then
+        remediation_json+="$sep
+    \"sudo_packages\": \"$(json_escape "$sudo_pkg_cmd")\""
+        sep=","
+    fi
+    if [[ ${#FAILED_PIP[@]} -gt 0 ]]; then
+        remediation_json+="$sep
+    \"build_tools\": \"$(json_escape "$build_tools_cmd")\",
+    \"pip_retry\": \"$(json_escape "source $VENV_DIR/bin/activate && pip install <package>")\""
+    fi
+
     cat > "$summary_file" << EOF
 {
   "exit_code": $FINAL_EXIT_CODE,
@@ -1199,11 +1289,9 @@ write_error_summary() {
   "distro": "$DISTRO",
   "critical_failures": $critical_json,
   "optional_failures": $optional_json,
+  "warnings": $warnings_json,
   "skipped": $skipped_json,
-  "remediation": {
-    "sudo_packages": "$sudo_pkg_cmd",
-    "build_tools": "$build_tools_cmd",
-    "pip_retry": "source $VENV_DIR/bin/activate && pip install <package>"
+  "remediation": {$remediation_json
   }
 }
 EOF
@@ -1213,9 +1301,15 @@ EOF
 
 # Print usage instructions (now just brief tips)
 print_usage() {
-    echo -e "${GREEN}To use the Python virtual environment:${NC}"
-    echo -e "  source $VENV_DIR/bin/activate"
-    echo ""
+    if [[ "$IS_PLUGIN_ROOT" != "true" ]] && [[ -x "$VENV_DIR/bin/python3" ]]; then
+        echo -e "${GREEN}To use the Python virtual environment:${NC}"
+        echo -e "  source $VENV_DIR/bin/activate"
+        echo ""
+    fi
+    if [[ ${#WARNINGS[@]} -gt 0 ]]; then
+        echo -e "${YELLOW}After fixing PATH, open a new terminal so it takes effect.${NC}"
+        echo ""
+    fi
     echo -e "${BLUE}For more information, see:${NC}"
     echo -e "  $SCRIPT_DIR/INSTALLATION.md"
     echo ""
@@ -1260,7 +1354,9 @@ main() {
 
     # Confirm installation (skip if --yes flag or NON_INTERACTIVE env is set)
     if [[ "$SKIP_CONFIRM" == "false" ]]; then
-        read -p "This will install system packages and Node.js dependencies. Continue? (y/N) " -n 1 -r
+        local what="system packages, global npm tools, skill npm dependencies and the Python venv"
+        [[ "$IS_PLUGIN_ROOT" == "true" ]] && what="system packages (ffmpeg, imagemagick) and global npm tools (pnpm, repomix)"
+        read -p "This will install $what. Continue? (y/N) " -n 1 -r
         echo
         if [[ ! $REPLY =~ ^[Yy]$ ]]; then
             print_warning "Installation cancelled"

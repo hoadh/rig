@@ -172,15 +172,14 @@ node "$SKILL_DIR/navigate.js" --url http://localhost:3000
 ## Quick Start
 
 ```bash
-# Install dependencies (one-time setup)
-npm install --prefix "$SKILL_DIR"
-
 # Test (browser stays running for session reuse)
 node "$SKILL_DIR/navigate.js" --url https://example.com
 # Output: {"success": true, "url": "...", "title": "..."}
 ```
 
 **Linux/WSL only**: Run `"$SKILL_DIR/install-deps.sh"` first for Chrome system libraries.
+
+Dependencies come from `bash <Rig root>/skills/install.sh`, which the user runs once in a terminal outside Claude Code (plugin install; they are shared in ~/.claude/rig/deps and survive updates). Other installs: `skills/install.sh` or `install.ps1`. Never run `npm install` in the skill directory.
 
 ## Session Persistence
 
@@ -439,7 +438,7 @@ Skills can exist in **project-scope** or **user-scope**. Priority: project-scope
 
 | Error | Solution |
 |-------|----------|
-| `Cannot find package 'puppeteer'` | Run `npm install` in scripts directory |
+| `Cannot find package 'puppeteer'` | Deps not installed: ask the user to run `bash <Rig root>/skills/install.sh` in a terminal, then start a new session |
 | `libnss3.so` missing (Linux) | Run `./install-deps.sh` |
 | Element not found | Use `snapshot.js` to find correct selector |
 | Script hangs | Use `--timeout 60000` or `--wait-until load` |

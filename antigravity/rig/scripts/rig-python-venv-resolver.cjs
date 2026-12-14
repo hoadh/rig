@@ -77,9 +77,29 @@ function venvReady({ kitRoot, venvDir, platform = process.platform }) {
   return marker === requirementsHash(kitRoot);
 }
 
-/** A system python to build with: `python3`, `python`, or `py -3`; the first that answers `--version`. */
-function findSystemPython({ platform = process.platform, spawn = spawnSync } = {}) {
-  const candidates = isWindows(platform) ? [['python', []], ['py', ['-3']], ['python3', []]] : [['python3', []], ['python', []]];
+/**
+ * Per-user Python installs on Windows (python.org / winget `--scope user`), newest first. They are often missing
+ * from PATH in an already running process right after an install, or for good when installed with PrependPath=0.
+ */
+function windowsUserPythons({ env = process.env, fsImpl = fs } = {}) {
+  const base = env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs', 'Python');
+  let names;
+  try { names = base ? fsImpl.readdirSync(base) : []; } catch { return []; }
+  const version = (n) => Number((/^Python3(\d+)/i.exec(n) || [])[1] ?? -1);
+  return names.filter((n) => version(n) >= 0).sort((a, b) => version(b) - version(a))
+    .map((n) => path.join(base, n, 'python.exe')).filter((p) => fsImpl.existsSync(p));
+}
+
+/**
+ * A system python to build with, the first that answers `--version`: `RIG_SYSTEM_PYTHON` (absolute path; set by
+ * `rig-init --deps` after it installed or found one), then `python3`/`python`/`py -3` on PATH, then (Windows) the
+ * per-user installs under %LOCALAPPDATA%\Programs\Python. The Microsoft Store alias fails `--version` and is skipped.
+ */
+function findSystemPython({ platform = process.platform, spawn = spawnSync, env = process.env, fsImpl = fs } = {}) {
+  const candidates = [];
+  if (env.RIG_SYSTEM_PYTHON && path.isAbsolute(env.RIG_SYSTEM_PYTHON)) candidates.push([env.RIG_SYSTEM_PYTHON, []]);
+  candidates.push(...(isWindows(platform) ? [['python', []], ['py', ['-3']], ['python3', []]] : [['python3', []], ['python', []]]));
+  if (isWindows(platform)) candidates.push(...windowsUserPythons({ env, fsImpl }).map((p) => [p, []]));
   for (const [cmd, pre] of candidates) {
     const res = spawn(cmd, [...pre, '--version'], { stdio: 'ignore' });
     if (!res.error && res.status === 0) return { cmd, pre };
@@ -124,7 +144,7 @@ function ensureVenvPython({ kitRoot, venvDir, platform = process.platform, spawn
   const ready = () => venvReady({ kitRoot, venvDir, platform });
   if (ready()) return python;
   const systemPython = findSystemPython({ platform, spawn });
-  if (!systemPython) throw new Error('no python3 found on PATH; install Python 3 (or run rig-init) and retry');
+  if (!systemPython) throw new Error('no Python 3 found; install Python 3 (rig-init --deps offers it on Windows) and retry');
   fs.mkdirSync(path.dirname(venvDir), { recursive: true });
   const lockDir = `${venvDir}.lock`;
   const deadline = Date.now() + waitMs;
@@ -169,4 +189,4 @@ function main(binFile, args, { stdlibOnly = false } = {}) {
   runAndExit(python, args);
 }
 
-module.exports = { venvDirFor, venvPythonPath, venvReady, requirementFiles, requirementsHash, findSystemPython, ensureVenvPython, buildVenv, main, READY_MARKER };
+module.exports = { venvDirFor, venvPythonPath, venvReady, requirementFiles, requirementsHash, findSystemPython, windowsUserPythons, ensureVenvPython, buildVenv, main, READY_MARKER };

@@ -175,7 +175,6 @@ esac
 
 echo ""
 echo "📝 Next steps:"
-echo "   1. Run: cd $(dirname "$0")"
-echo "   2. Run: npm install"
-echo "   3. Test: node navigate.js --url https://example.com"
+echo "   1. Install the npm dependencies: rig-init --deps (in a terminal outside Claude Code)"
+echo "   2. Test: node $(dirname "$0")/navigate.js --url https://example.com"
 echo ""

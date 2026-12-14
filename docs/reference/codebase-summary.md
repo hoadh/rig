@@ -99,7 +99,9 @@ Shared modules: `hooks/lib/` (33 `.cjs` files), such as `plugin-data-dir.cjs` (s
 | `settings-json-io-and-backup-dir.cjs` | Reads `settings.json` (refuses a file it cannot parse), writes it atomically, and creates private backup dirs under `~/.claude/rig-backups` |
 | `rig-statusline-command.cjs` | Recognizes a 1.x `statusLine` command (`node "$HOME/.claude/statusline.cjs"` and its spellings), which `--runtime` may replace |
 | `user-settings-permissions-and-runtime.cjs`, `permissions-template.json` | `--permissions` and `--runtime` |
-| `skills-dependency-installer-runner.cjs` | `--deps`: runs the skills installer interactively |
+| `deps-setup.cjs` | `--deps`: one y/N for the run, optional Python 3.12 install (winget, Windows), skills installer with `--yes`, skill npm deps, Python venv. Exit `3` when Python or skill deps are missing |
+| `skills-dependency-installer-runner.cjs` | Runs the skills installer for `--deps` |
+| `python-setup.cjs` (in `rig-init/`), `skill-npm-deps.cjs` (in `scripts/`) | Venv build for `--deps` (`RIG_SYSTEM_PYTHON`), and skill npm deps in `~/.claude/rig/deps` |
 | `cc-version-check.cjs` | Warns below the Claude Code floor |
 
 ### 6. Remote (`rig:remote`)

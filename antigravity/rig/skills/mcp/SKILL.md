@@ -54,9 +54,9 @@ Do not rely on `GEMINI.md` for this: a project may use it for other instructions
 ### 2. Capability Discovery
 
 ```bash
-npx tsx <Rig root>/skills/mcp/scripts/cli.ts list-tools  # Saves to assets/tools.json
-npx tsx <Rig root>/skills/mcp/scripts/cli.ts list-prompts
-npx tsx <Rig root>/skills/mcp/scripts/cli.ts list-resources
+node <Rig root>/skills/mcp/scripts/dist/cli.js list-tools  # Saves to assets/tools.json
+node <Rig root>/skills/mcp/scripts/dist/cli.js list-prompts
+node <Rig root>/skills/mcp/scripts/dist/cli.js list-resources
 ```
 
 Aggregates capabilities from multiple servers with server identification.
@@ -75,7 +75,7 @@ echo "Take a screenshot of https://example.com" | gemini -y -m <gemini.model>
 
 **Secondary: Direct Scripts**
 ```bash
-npx tsx <Rig root>/skills/mcp/scripts/cli.ts call-tool memory create_entities '{"entities":[...]}'
+node <Rig root>/skills/mcp/scripts/dist/cli.js call-tool memory create_entities '{"entities":[...]}'
 ```
 
 **Fallback: mcp-runner Subagent**
@@ -163,9 +163,8 @@ Returns structured JSON: `{"server":"puppeteer","tool":"screenshot","success":tr
 
 **Method 2: Scripts**
 ```bash
-cd "<Rig root>/skills/mcp/scripts" && npm install
-npx tsx cli.ts list-tools  # Saves to assets/tools.json
-npx tsx cli.ts call-tool memory create_entities '{"entities":[...]}'
+node <Rig root>/skills/mcp/scripts/dist/cli.js list-tools  # Saves to assets/tools.json
+node <Rig root>/skills/mcp/scripts/dist/cli.js call-tool memory create_entities '{"entities":[...]}'
 ```
 
 **Method 3: mcp-runner Subagent**
@@ -193,7 +192,7 @@ See [references/mcp-protocol.md](references/mcp-protocol.md) for:
 
 2. **Direct CLI Scripts** (Secondary): Manual tool specification
    - Use when: Need specific tool/server control
-   - Execute: `npx tsx <Rig root>/skills/mcp/scripts/cli.ts call-tool <server> <tool> <args>`
+   - Execute: `node <Rig root>/skills/mcp/scripts/dist/cli.js call-tool <server> <tool> <args>`
 
 3. **mcp-runner Subagent** (Fallback): Context-efficient delegation
    - Use when: Gemini unavailable or failed

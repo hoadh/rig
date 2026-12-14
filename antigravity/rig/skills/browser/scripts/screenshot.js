@@ -43,7 +43,7 @@ async function compressImageIfNeeded(filePath, maxSizeMB = 5) {
   }
 
   if (!sharp) {
-    console.error('Warning: Sharp not installed. Run npm install to enable automatic compression.');
+    console.error('Warning: Sharp not installed. Run rig-init --deps (in a terminal) to enable automatic compression.');
     return { compressed: false, originalSize, finalSize: originalSize };
   }
 

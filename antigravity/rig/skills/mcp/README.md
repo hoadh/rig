@@ -18,10 +18,7 @@ This skill enables Claude to discover, analyze, and execute MCP server capabilit
 
 ### 1. Install Dependencies
 
-```bash
-cd "<Rig root>/skills/mcp/scripts"
-npm install
-```
+The user runs `bash <Rig root>/skills/install.sh` once in a terminal (plugin install: deps shared in ~/.claude/rig/deps, kept across updates). Other installs: `skills/install.sh` or `install.ps1`.
 
 ### 2. Configure MCP Servers
 
@@ -47,8 +44,7 @@ See `.agents/.mcp.json.example` for more examples.
 ### 3. Test Connection
 
 ```bash
-cd "<Rig root>/skills/mcp/scripts"
-npx ts-node cli.ts list-tools
+node <Rig root>/skills/mcp/scripts/dist/cli.js list-tools
 ```
 
 ## Usage Patterns
@@ -56,9 +52,9 @@ npx ts-node cli.ts list-tools
 ### Pattern 1: Discover Available Tools
 
 ```bash
-npx ts-node <Rig root>/skills/mcp/scripts/cli.ts list-tools
-npx ts-node <Rig root>/skills/mcp/scripts/cli.ts list-prompts
-npx ts-node <Rig root>/skills/mcp/scripts/cli.ts list-resources
+node <Rig root>/skills/mcp/scripts/dist/cli.js list-tools
+node <Rig root>/skills/mcp/scripts/dist/cli.js list-prompts
+node <Rig root>/skills/mcp/scripts/dist/cli.js list-resources
 ```
 
 ### Pattern 2: LLM-Driven Tool Selection
@@ -68,7 +64,7 @@ The LLM reads `assets/tools.json` and intelligently selects tools. No separate a
 ### Pattern 3: Execute MCP Tools
 
 ```bash
-npx ts-node <Rig root>/skills/mcp/scripts/cli.ts call-tool memory add '{"key":"name","value":"Alice"}'
+node <Rig root>/skills/mcp/scripts/dist/cli.js call-tool memory add '{"key":"name","value":"Alice"}'
 ```
 
 ### Pattern 4: Use with Subagent
@@ -204,7 +200,7 @@ Check:
 
 List available tools first:
 ```bash
-npx ts-node <Rig root>/skills/mcp/scripts/cli.ts list-tools
+node <Rig root>/skills/mcp/scripts/dist/cli.js list-tools
 ```
 
 ## Resources

@@ -37,4 +37,15 @@ function runNodeScript(binFile, relScript, args = process.argv.slice(2)) {
   runAndExit(process.execPath, [path.join(kitRootOf(binFile), relScript), ...args]);
 }
 
-module.exports = { kitRootOf, runAndExit, runNodeScript };
+/**
+ * Exit 1 with the fix when a skill's npm deps are not there (no node_modules next to its scripts). A plugin install gets
+ * them from `rig-init --deps` (shared in ~/.claude/rig/deps, linked at session start); never `npm install` in the
+ * plugin dir, which is a replaceable cache.
+ */
+function requireSkillDeps(binFile, relDir, skill) {
+  if (fs.existsSync(path.join(kitRootOf(binFile), relDir, 'node_modules'))) return;
+  process.stderr.write(`rig: the ${skill} skill's npm dependencies are not installed. Ask the user to run \`rig-init --deps\` in a terminal outside Claude Code, then start a new session. Do not run npm install in the plugin directory.\n`);
+  process.exit(1);
+}
+
+module.exports = { kitRootOf, runAndExit, runNodeScript, requireSkillDeps };

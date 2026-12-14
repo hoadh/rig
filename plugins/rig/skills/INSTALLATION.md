@@ -4,7 +4,21 @@ This guide explains how to install dependencies for Claude Code skills.
 
 ## Where is `<kit>`?
 
-`<kit>` is the Rig install directory: the plugin root of the Rig plugin (`rig-skill-dir <skill>` prints a skill dir inside it), or the `.claude` dir of a file install. With the plugin you normally do nothing here: `rig-python` builds the Python venv (`~/.claude/rig/venv`) on first use by running the installer below.
+`<kit>` is the Rig install directory: the plugin root of the Rig plugin (`rig-skill-dir <skill>` prints a skill dir inside it), or the `.claude` dir of a file install.
+
+### Plugin installs
+
+You normally do not run these scripts for a plugin install. In a terminal outside Claude Code, run:
+
+```bash
+rig-init --deps
+```
+
+It asks before each step. It runs the installer with `--yes`, installs the skills' npm packages into `~/.claude/rig/deps/` from their lockfiles, and builds the Python venv at `~/.claude/rig/venv`. It uses sudo only when you run `install.sh` yourself with `--with-sudo`. Exit code `3` means something is still missing; fix the `[X]` lines and run it again. Installer errors for a plugin install are summarized in `~/.claude/rig/install/.install-error-summary.json`.
+
+- Do not run `npm install` inside the plugin directory. A plugin update replaces it.
+- `rig-python` builds the venv on first use if you skip `--deps`.
+- The browser skill needs Node.js 22.12 or newer.
 
 ## Overview
 

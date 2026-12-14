@@ -3,6 +3,14 @@
 ## Overview
 Devlog of shipped work, decisions, failures and lessons learned. Newest first.
 
+## December 2026
+
+- **261215-setup-installer-fixes-implemented.md**
+  - Rig 2.2.0 (unreleased): skill npm deps in `~/.claude/rig/deps` by lock hash, linked at session start; `rig-init --deps` drives Python, installer, deps, venv; exit 3 = partial
+  - Honest installer report (PATH merge, no Docker, no silent sudo); permissions: Edit twins, node_modules/coverage read = ask
+  - Antigravity generator now reads sources as LF (Windows autocrlf broke `--check`)
+  - Lesson: spike the riskiest assumption (junction safety) before building on it
+
 ## November 2026
 
 - **261115-rig-2-1-released.md**

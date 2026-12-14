@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.2.0 (unreleased)
+
+### Breaking
+
+* **Browser skill needs Node.js 22.12 or newer.** Its dependencies moved to puppeteer 26 and sharp 0.35 (fixes the high-severity advisories in basic-ftp, extract-zip and libvips that `npm audit` reported for puppeteer 24 and sharp 0.33).
+* **`rig-init` exit code 3 = partly done.** `--deps` returns 3 when Python or a skill's npm deps are missing, or the installer could not install an optional package. 2 still means refused or bad usage.
+
+### Features
+
+* **Skill npm deps survive plugin updates.** `rig-init --deps` installs the npm deps of browser, mcp and markdown-viewer from their committed `package-lock.json` (`npm ci --ignore-scripts`; only puppeteer's browser download runs) into `~/.claude/rig/deps/<skill>/<lock hash>/` and links them into the plugin copy (junction on Windows, symlink elsewhere). Every session start relinks, so an update with the same lockfile needs no reinstall; a changed lockfile gets its own directory and a one-line notice to rerun `rig-init --deps`. Unused hashes are removed. The bins `rig-browser`, `rig-mcp` and `rig-markdown-viewer` say what to do when deps are missing.
+* **One command for the whole setup.** Apply verbs combine: `rig-init --runtime --permissions --deps` runs them in that order, each with its own preview and y/N. There is still no `--yes`.
+* **`rig-init --deps` handles Python.** One venv for a plugin install (`~/.claude/rig/venv`, built by `rig-python`). On Windows without Python, a second question offers `winget install Python.Python.3.12` for this user (on PATH, with the `py` launcher). `rig-python` finds per-user Python installs that are not on PATH yet, and honours `RIG_SYSTEM_PYTHON`.
+
+### Changes
+
+* **Permissions template.** Every secret `Read` ask rule has an `Edit` twin. Reading `node_modules` and `coverage` now asks instead of being denied, and editing them is denied. A 2.1.0 install keeps its old `Read` deny rules unless the user says yes to a separate question (default no).
+* **Skills installer, plugin installs.** It installs only ffmpeg, imagemagick, pnpm and repomix; it runs with `-Y` / `--yes` after `rig-init`'s question (no second prompt) and without `NON_INTERACTIVE` from the environment. State and the error summary live in `~/.claude/rig/install/`. The generated Antigravity copy keeps installing skill deps in place and building `skills/.venv`.
+* **Docs.** The browser, mcp and markdown-viewer skills and the `mcp-runner` agent no longer tell anyone to run `npm install` in the plugin dir; mcp uses `rig-mcp` instead of `npx tsx`.
+
+### Fixes
+
+* **Installer report tells the truth.** FFmpeg and ImageMagick installed by winget are found in the same run (PATH is merged from the registry, not replaced, so fnm/volta entries survive). pnpm and repomix are checked right after their install, with the exact PATH fix when the npm prefix is not on PATH. Critical failures (Python) reach the error summary; remediation lists only what applies; no hint to a venv that was never built. winget says when a package installed machine-wide.
+* **Antigravity build on Windows.** The generator reads source text with LF endings, so a checkout with `core.autocrlf` builds the same output as Linux (the `<kit>` section of INSTALLATION.md was kept and the core-rules title was repeated). Skill text that says `rig-init --deps` becomes the skills installer command in the Antigravity copy.
+* **No silent sudo.** `install.sh` uses sudo for global npm packages and the Node.js repo setup only with `--with-sudo`.
+
 ## 2.1.0 (2026-11-15)
 
 ### Breaking

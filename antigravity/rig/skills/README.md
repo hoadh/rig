@@ -17,6 +17,10 @@ Browse the skill directories to see how skills are structured, or use the **crea
 
 Some skills require external dependencies (FFmpeg, ImageMagick, Node.js packages, Python packages). Use our automated installation scripts to set up all dependencies:
 
+## Plugin Installs
+
+For the Rig plugin, run `bash <Rig root>/skills/install.sh` in a terminal. It installs the system packages, the skills' npm packages (kept in `~/.claude/rig/deps/` and linked into the plugin, so they survive updates while the lockfile is unchanged) and the Python venv (`~/.claude/rig/venv`). Do not run `npm install` inside the plugin directory. The browser skill needs Node.js 22.12 or newer. Details: [INSTALLATION.md](INSTALLATION.md#plugin-installs).
+
 ## Automated Installation (Recommended)
 
 **Linux/macOS:**
