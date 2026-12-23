@@ -1,7 +1,7 @@
 # Rig - Project Roadmap
 
-**Last Updated:** 2026-11-15
-**Current Version:** 2.1.0 (2026-11-15); 2.0.10 on `release/2.0.x`, 1.1.0 on `release/1.x`
+**Last Updated:** 2026-12-24
+**Current Version:** 2.2.0 (2026-12-24); 2.0.10 on `release/2.0.x`, 1.1.0 on `release/1.x`
 **Repository:** https://github.com/hoadh/rig
 
 Version history lives in [CHANGELOG.md](../../CHANGELOG.md). This roadmap tracks status and plans only.
@@ -18,6 +18,7 @@ Rig is an orchestration framework for Claude Code: agents, skills, hooks and wor
 | 1.1.0 | Released 2026-11-06 | Rules moved into skills, thinner skills, Agent Teams rewrite, Tasks API optional, plugin-prefixed agent types. Section below. Follow-ups listed under 1.0.0 |
 | 2.0.0 | Released 2026-11-09 | Claude Code plugin, `rig-init` setup and migration, bin entrypoints, Antigravity sync for the plugin layout. Section below |
 | 2.1.0 | Released 2026-11-15 | 1.x migration removed (stays in 2.0.10 on `release/2.0.x`), `rig-remote upgrade`, Antigravity review follow-ups and hook precedence. Checked on betas 3 and 4 with Windows and macOS workers. See [CHANGELOG](../../CHANGELOG.md) |
+| 2.2.0 | Released 2026-12-24 | Skill npm deps outside the plugin dir, one `rig-init --deps` run for every dependency, safer permissions template, installer fixes, fewer questions to the user in `/rig:team`. See [CHANGELOG](../../CHANGELOG.md) |
 
 ---
 
@@ -52,7 +53,7 @@ After 2.0, Rig grows from one plugin into several, all in the `rig-marketplace` 
 
 | Plugin | Install | Scope | Status |
 |---|---|---|---|
-| `rig` | `rig@rig-marketplace` | Core workflow, hooks, `rig-init`, runtime, `rig:remote` | Released (2.1.0) |
+| `rig` | `rig@rig-marketplace` | Core workflow, hooks, `rig-init`, runtime, `rig:remote` | Released (2.2.0) |
 | `rig-mobile` | `rig-mobile@rig-marketplace` | Mobile app development: iOS and Android builds, device and simulator testing, store release | Idea |
 | `rig-security` | `rig-security@rig-marketplace` | Security review, threat models, dependency and secret audits | Idea |
 | `rig-devops` | `rig-devops@rig-marketplace` | CI/CD, infrastructure as code, containers, deployment and runbooks | Idea |

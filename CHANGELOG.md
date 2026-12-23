@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0 (unreleased)
+## 2.2.0 (2026-12-24)
 
 ### Breaking
 
@@ -15,7 +15,7 @@
 
 ### Changes
 
-* **Permissions template.** Every secret `Read` ask rule has an `Edit` twin. Reading `node_modules` and `coverage` now asks instead of being denied, and editing them is denied. A 2.1.0 install keeps its old `Read` deny rules unless the user says yes to a separate question (default no).
+* **Permissions template.** Every secret `Read` ask rule has an `Edit` twin. Reading `node_modules` and `coverage` now asks instead of being denied, and editing them is denied. Checked on Claude Code 2.1.353: in bypass mode the `Read` tool still asks for these paths, while Bash (`cat node_modules/...`) runs without asking. A 2.1.0 install keeps its old `Read` deny rules unless the user says yes to a separate question (default no).
 * **Skills installer, plugin installs.** It installs only ffmpeg, imagemagick, pnpm and repomix; it runs with `-Y` / `--yes` after `rig-init`'s question (no second prompt) and without `NON_INTERACTIVE` from the environment. State and the error summary live in `~/.claude/rig/install/`. The generated Antigravity copy keeps installing skill deps in place and building `skills/.venv`.
 * **Docs.** The browser, mcp and markdown-viewer skills and the `mcp-runner` agent no longer tell anyone to run `npm install` in the plugin dir; mcp uses `rig-mcp` instead of `npx tsx`.
 * **Fewer questions to the user in `/rig:team`.** In one long team run, the user was asked far too often even in bypass mode, for two reasons:
