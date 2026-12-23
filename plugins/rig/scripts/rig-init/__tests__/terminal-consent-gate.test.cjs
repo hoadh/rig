@@ -54,8 +54,11 @@ describe('C1: the y/N prompt accepts an answer', () => {
     const wrapper = path.join(m.root, 'pty-main.cjs');
     fs.writeFileSync(wrapper, `require(${JSON.stringify(CLI)})._mainWithIo({ argv: ['--permissions'], home: ${JSON.stringify(m.home)}, env: {}, ancestors: [], checkVersion: () => ({ status: 'ok' }) }).then((c) => process.exit(c));\n`);
     const res = spawnSync('sh', ['-c', `(sleep 2; printf 'y\\r'; sleep 1) | script -qec "${process.execPath} ${wrapper}" /dev/null`], { encoding: 'utf8', timeout: 30000 });
-    assert.match(res.stdout, /Added \d+ rule/, res.stdout);
-    assert.ok(readSettings(m).permissions.deny.includes('Read(**/node_modules/**)'));
+    assert.match(res.stdout, /Rules added \d+/, res.stdout);
+    // 2.2.0: reading node_modules asks, editing it is denied
+    const perms = readSettings(m).permissions;
+    assert.ok(perms.ask.includes('Read(**/node_modules/**)'));
+    assert.ok(perms.deny.includes('Edit(**/node_modules/**)'));
   });
 
   it('every apply verb of the real bin refuses piped input instead of prompting (stdin is not a TTY)', () => {
@@ -166,7 +169,7 @@ describe('M3: a symlinked settings.json stays a symlink', () => {
     fs.symlinkSync(real, link);
     applyPermissions({ home: m.home });
     assert.ok(fs.lstatSync(link).isSymbolicLink(), 'link survived --permissions');
-    assert.ok(JSON.parse(fs.readFileSync(real, 'utf8')).permissions.deny.includes('Read(**/node_modules/**)'));
+    assert.ok(JSON.parse(fs.readFileSync(real, 'utf8')).permissions.deny.includes('Edit(**/node_modules/**)'));
     writeJsonAtomic(link, { a: 1 });
     assert.ok(fs.lstatSync(link).isSymbolicLink());
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(real, 'utf8')), { a: 1 });
