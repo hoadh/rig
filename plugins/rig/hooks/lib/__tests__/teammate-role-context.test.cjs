@@ -73,6 +73,17 @@ describe('teammate-role-context', () => {
     assert.ok(skill.includes('edits nothing until the lead replies `approved`'));
     assert.ok(!/approves their plans itself|plans are auto-approved/.test(skill + templates));
   });
+  it('team rules steer file writes away from Bash and keep the lead from repeating open decisions (seen live: 12 prompts in bypass mode, one question list repeated about 150 times)', () => {
+    const rules = teamRuleLines().join('\n');
+    assert.ok(rules.includes('Write or Edit, not with Bash heredocs'));
+    assert.ok(rules.includes('Never rm a path built from a variable'));
+    const dir = path.join(PLUGIN_ROOT, 'skills', 'team');
+    const doc = fs.readFileSync(path.join(dir, 'references', 'team-coordination.md'), 'utf8');
+    const skill = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
+    assert.ok(doc.includes('Open decisions for the user: list them once'));
+    assert.ok(doc.includes('The lead cannot answer them'));
+    assert.ok(skill.includes('list user decisions once'));
+  });
   it('team rules cover tasks, ownership, messages, reports and shutdown', () => {
     const text = teamRuleLines().join('\n');
     for (const k of ['TaskList', 'TaskUpdate', 'files your task assigns', 'SendMessage', 'Reports', 'shutdown request']) assert.ok(text.includes(k), k);

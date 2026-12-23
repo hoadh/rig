@@ -84,6 +84,8 @@ function teamRuleLines() {
     '## Team rules',
     '- Your task is in your spawn prompt. If TaskList is available: check it, claim your assigned or the lowest-ID unblocked task with TaskUpdate (owner = your name, in_progress), read it with TaskGet.',
     '- Edit only the files your task assigns to you. Need another file: message its owner or the lead first.',
+    '- Create and change files with Write or Edit, not with Bash heredocs (cat > file <<EOF, python - <<EOF) or sed -i. Claude Code checks Bash commands for dangerous removals even in bypass mode, and such commands can fail that check. It then asks the user, and the lead cannot answer for them.',
+    '- Never rm a path built from a variable that may be empty.',
     '- If TaskUpdate is available, mark the task completed before you report. Not done: say why instead.',
     '- Message teammates and the lead by name with SendMessage, one message per recipient.',
     '- Reports go to the Reports path in Rig Context (default plans/reports/): concise, unresolved questions last.',

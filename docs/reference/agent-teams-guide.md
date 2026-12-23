@@ -46,7 +46,7 @@ At spawn and again on every message it handles (Claude Code fires SubagentStart 
 | `## Subagent: rig:<agent>` | `subagent-init` | Paths, plan context, naming for its agent type |
 | `## Team Context` | `team-context-inject` | Team name, peers (name and agent type), task counts |
 | `## Your role` | `team-context-inject` | "Read `<plugin>/skills/<skill>/SKILL.md`" for each `skills:` preload of its agent, because Claude Code does not apply an agent's `skills` to a teammate; "report findings only" for researcher, code-reviewer and brainstormer |
-| `## Team rules` | `team-context-inject` | Task claiming and closing, file ownership, messaging by name, reports path, shutdown |
+| `## Team rules` | `team-context-inject` | Task claiming and closing, file ownership, file writes through `Write`/`Edit` (not Bash heredocs or `sed -i`), no `rm` on a path from a possibly empty variable, messaging by name, reports path, shutdown |
 
 Claude Code itself applies the agent definition's `tools`, `model` and body, and the project's CLAUDE.md, skills and MCP servers.
 

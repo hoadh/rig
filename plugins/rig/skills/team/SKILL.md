@@ -19,7 +19,7 @@ Claude Code runs the team (mailbox, idle notices, shutdown, plan approval, task 
 2. Pick the template in `references/team-templates.md`. `implement` is plan-first: each dev sends its plan and edits nothing until the lead replies `approved` (skip when the user says no plan). Lead plan mode does not do this: it reaches teammates one turn late.
 3. Split the work into tasks with disjoint files (`Files: src/api/*`). If `TaskCreate` is available (newer models: `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`), add them to the shared list, 5-6 per teammate; otherwise each spawn prompt carries its task.
 4. Spawn 3-5 teammates in one message: `Agent` with `name`, `subagent_type: rig:<agent>`, a task prompt (plan-first line for `implement`) ending with the Rig Context Block. Never pass `isolation` (makes a plain subagent) or `mode` (not supported per teammate).
-5. While they work, do not edit their files; answer messages, redirect by name.
+5. While they work, do not edit their files; answer messages, redirect by name; list user decisions once.
 6. After they report: merge, run the tests, fix what is left, synthesize (unresolved questions last).
 7. Ask each teammate to shut down (native shutdown request).
 
